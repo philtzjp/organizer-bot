@@ -381,7 +381,7 @@ export const checkTag = (conventions: Conventions, name: string): string[] =>
         : [`tag は v を付けた semver にする。例: ${conventions.tag.example}: ${name}`]
 
 // 説明に中身があるかを AI に判定させるときの指示。type と scope は規則の検査がファイルから確かめるので、
-// AI には件名の説明の部分だけを渡し、具体的な変更が書かれているかだけを判定させる
+// AI には件名の説明の部分だけを渡し、変更の要点が簡潔に伝わるかを判定させる
 export const semanticLintPrompt = (message: string): string => {
     const subject = message.split("\n")[0] ?? ""
     const description = subject.match(/^[a-z]+(\([^)]*\))?: (.+)$/)?.[2] ?? subject
@@ -391,10 +391,12 @@ export const semanticLintPrompt = (message: string): string => {
         "You receive only the description part of a commit subject. The type and scope were already checked by other rules, so do not judge them, and do not mention them in your reason.",
         "",
         "Rules:",
-        "- The description MUST clearly describe a specific change (what was changed and/or why)",
+        "- The description MUST convey the essence of the change concisely (aim for roughly 30 Japanese characters or fewer; summarized noun phrases joined with '・' are encouraged)",
+        "- Do NOT fail a concise summary just because it omits implementation details, reasons, or individual items",
         "- FAIL if the description is meaningless, nonsensical, placeholder-like, or does not describe an actual change",
-        "- FAIL examples: 'a', 'test', 'update', 'changes', 'main の変更を取り込む'",
-        "- PASS examples: 'チームの親を宣言の順に作る', '命名規則を追加する', 'Environment を消す準備として protect を外せるようにする'",
+        "- FAIL if the description exhaustively lists many individual changes or includes means/reasons (e.g. '〜して', '〜するため') making it overly long instead of summarizing; instruct the author to summarize concisely",
+        "- FAIL examples: 'a', 'test', 'update', 'changes', 'main の変更を取り込む', '会話のモデルを Auto に固定し、モデルを選べるスレッドと秘密のスレッドと Abliterated Large V2 を足す'",
+        "- PASS examples: 'チームの親を宣言の順に作る', '命名規則を追加する', '会話のモデルの固定・スレッド機能と新規モデルの追加'",
         "",
         `Description: ${description}`,
     ].join("\n")

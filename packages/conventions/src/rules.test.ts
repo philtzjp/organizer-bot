@@ -68,6 +68,7 @@ describe("コミットメッセージ", () => {
 
     it("マージコミットは merge の type だけを通す", () => {
         assert.deepEqual(commit("merge(repo): 基本方針を追加する", undefined, true), [])
+        assert.deepEqual(commit("merge(repo): 会話のモデルの固定・スレッド機能と新規モデルの追加", undefined, true), [])
         assert.ok(commit("docs(repo): 基本方針を追加する", undefined, true).length > 0)
         assert.ok(commit("merge(repo): 基本方針を追加する").length > 0)
     })
@@ -355,5 +356,14 @@ describe("説明の判定の指示", () => {
 
     it("形の合わない件名は、そのまま渡す", () => {
         assert.ok(semanticLintPrompt("update").includes("Description: update"))
+    })
+
+    it("要約した件名を許容し、列挙した長い件名には要約を促す例を含む", () => {
+        const prompt = semanticLintPrompt("merge(repo): 会話のモデルの固定・スレッド機能と新規モデルの追加")
+        assert.ok(prompt.includes("Description: 会話のモデルの固定・スレッド機能と新規モデルの追加"))
+        assert.ok(prompt.includes("PASS examples:"))
+        assert.ok(prompt.includes("'会話のモデルの固定・スレッド機能と新規モデルの追加'"))
+        assert.ok(prompt.includes("FAIL examples:"))
+        assert.ok(prompt.includes("'会話のモデルを Auto に固定し、モデルを選べるスレッドと秘密のスレッドと Abliterated Large V2 を足す'"))
     })
 })
