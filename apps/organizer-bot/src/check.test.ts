@@ -1,6 +1,6 @@
-import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { describe, it } from "node:test";
+
+import { describe, expect, it } from "vite-plus/test";
 
 import { checkConventions, status_context, type CheckTarget } from "./check.ts";
 import type { GitHubRequest, GitHubResponse } from "./github.ts";
@@ -59,25 +59,25 @@ describe("checkConventions", () => {
   it("規約に合った PR には成功のステータスを付け、コメントしない", async () => {
     const fake = createFakeGitHub();
     const violations = await checkConventions(fake.request, pull_request);
-    assert.deepEqual(violations, []);
-    assert.equal((statusOf(fake.calls) as { state: string; context: string }).state, "success");
-    assert.equal((statusOf(fake.calls) as { context: string }).context, status_context);
-    assert.ok(
-      !fake.calls.some((call) => call.path.endsWith("/comments") && call.method === "POST"),
-    );
+    expect(violations).toEqual([]);
+    expect((statusOf(fake.calls) as { state: string; context: string }).state).toBe("success");
+    expect((statusOf(fake.calls) as { context: string }).context).toBe(status_context);
+    expect(
+      fake.calls.some((call) => call.path.endsWith("/comments") && call.method === "POST"),
+    ).toBe(false);
   });
 
   it("違反のある PR には失敗のステータスを付け、違反をコメントする", async () => {
     const fake = createFakeGitHub();
     const violations = await checkConventions(fake.request, { ...pull_request, title: "命名規則" });
-    assert.ok(violations.length > 0);
-    assert.equal((statusOf(fake.calls) as { state: string }).state, "failure");
+    expect(violations.length).toBeGreaterThan(0);
+    expect((statusOf(fake.calls) as { state: string }).state).toBe("failure");
     const comment = fake.calls.find(
       (call) => call.method === "POST" && call.path === `${repo}/issues/7/comments`,
     );
     const body = (comment?.body as { body: string }).body;
-    assert.ok(body.startsWith("✳︎ example-bot\n\n"));
-    assert.ok(body.includes(marker));
+    expect(body.startsWith("✳︎ example-bot\n\n")).toBe(true);
+    expect(body).toContain(marker);
   });
 
   it("フッターは取り除いたものとして検査する", async () => {
@@ -86,7 +86,7 @@ describe("checkConventions", () => {
       ...pull_request,
       body: `${valid_body}\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)`,
     });
-    assert.deepEqual(violations, []);
+    expect(violations).toEqual([]);
   });
 
   it("前の違反のコメントがあれば、新しく作らずに書き直す", async () => {
@@ -94,14 +94,14 @@ describe("checkConventions", () => {
       { id: 11, body: `${marker}\n古い内容`, user: { login: "example-bot[bot]" } },
     ]);
     await checkConventions(fake.request, { ...pull_request, title: "命名規則" });
-    assert.ok(
+    expect(
       fake.calls.some(
         (call) => call.method === "PATCH" && call.path === `${repo}/issues/comments/11`,
       ),
-    );
-    assert.ok(
-      !fake.calls.some((call) => call.method === "POST" && call.path.endsWith("/comments")),
-    );
+    ).toBe(true);
+    expect(
+      fake.calls.some((call) => call.method === "POST" && call.path.endsWith("/comments")),
+    ).toBe(false);
   });
 
   it("署名の付いた違反のコメントも書き直す", async () => {
@@ -109,11 +109,11 @@ describe("checkConventions", () => {
       { id: 13, body: `✳︎ example-bot\n\n${marker}\n古い内容`, user: { login: "example-bot[bot]" } },
     ]);
     await checkConventions(fake.request, { ...pull_request, title: "命名規則" });
-    assert.ok(
+    expect(
       fake.calls.some(
         (call) => call.method === "PATCH" && call.path === `${repo}/issues/comments/13`,
       ),
-    );
+    ).toBe(true);
   });
 
   it("直ったら違反のコメントを消す", async () => {
@@ -121,11 +121,11 @@ describe("checkConventions", () => {
       { id: 11, body: `${marker}\n古い内容`, user: { login: "example-bot[bot]" } },
     ]);
     await checkConventions(fake.request, pull_request);
-    assert.ok(
+    expect(
       fake.calls.some(
         (call) => call.method === "DELETE" && call.path === `${repo}/issues/comments/11`,
       ),
-    );
+    ).toBe(true);
   });
 
   it("人が書いた同じ目印のコメントには触らない", async () => {
@@ -133,19 +133,19 @@ describe("checkConventions", () => {
       { id: 12, body: `${marker}\n人のコメント`, user: { login: "alice" } },
     ]);
     await checkConventions(fake.request, pull_request);
-    assert.ok(!fake.calls.some((call) => call.method === "DELETE"));
+    expect(fake.calls.some((call) => call.method === "DELETE")).toBe(false);
   });
 
   it("Issue にはステータスを付けない", async () => {
     const fake = createFakeGitHub();
     const { head_sha: _, ...issue } = pull_request;
     await checkConventions(fake.request, { ...issue, kind: "issue", title: "命名規則" });
-    assert.ok(!fake.calls.some((call) => call.path.includes("/statuses/")));
-    assert.ok(
+    expect(fake.calls.some((call) => call.path.includes("/statuses/"))).toBe(false);
+    expect(
       fake.calls.some(
         (call) => call.method === "POST" && call.path === `${repo}/issues/7/comments`,
       ),
-    );
+    ).toBe(true);
   });
 });
 
@@ -168,7 +168,7 @@ describe("readCheckTarget", () => {
 
   it("PR の push では先頭のコミットを対象にする", () => {
     const event: WebhookEvent = { ...common, action: "synchronize", pull_request: pull };
-    assert.equal(readCheckTarget("pull_request", event)?.head_sha, "head-sha");
+    expect(readCheckTarget("pull_request", event)?.head_sha).toBe("head-sha");
   });
 
   it("閉じた PR は検査しない", () => {
@@ -177,12 +177,12 @@ describe("readCheckTarget", () => {
       action: "edited",
       pull_request: { ...pull, state: "closed" },
     };
-    assert.equal(readCheckTarget("pull_request", event), undefined);
+    expect(readCheckTarget("pull_request", event)).toBeUndefined();
   });
 
   it("ラベルのイベントは検査しない", () => {
     const event: WebhookEvent = { ...common, action: "labeled", pull_request: pull };
-    assert.equal(readCheckTarget("pull_request", event), undefined);
+    expect(readCheckTarget("pull_request", event)).toBeUndefined();
   });
 
   it("Issue の作成と編集を検査する", () => {
@@ -191,6 +191,6 @@ describe("readCheckTarget", () => {
       action: "opened",
       issue: { number: 3, state: "open", title: "t", body: null, user: { login: "alice" } },
     };
-    assert.equal(readCheckTarget("issues", event)?.kind, "issue");
+    expect(readCheckTarget("issues", event)?.kind).toBe("issue");
   });
 });

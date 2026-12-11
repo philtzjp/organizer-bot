@@ -1,6 +1,6 @@
-import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { describe, it } from "node:test";
+
+import { describe, expect, it } from "vite-plus/test";
 
 import type { GitHubRequest } from "./github.ts";
 import { scheduledTasks, skill_cron, stats_cron } from "./index.ts";
@@ -61,7 +61,7 @@ describe("syncConventionsSkill", () => {
   it("検査器と規約の main の 3 つのファイルを、skills の conventions スキルに写す", async () => {
     const fake = await createFakeGitHub({});
     const result = await syncConventionsSkill(fake.request);
-    assert.deepEqual(result, {
+    expect(result).toEqual({
       status: "committed",
       sha: "new-commit",
       changed: [
@@ -71,12 +71,12 @@ describe("syncConventionsSkill", () => {
       ],
     });
     const reads = fake.calls.filter((call) => call.path.includes("/contents/"));
-    assert.ok(reads.every((call) => call.accept === "application/vnd.github.raw+json"));
+    expect(reads.every((call) => call.accept === "application/vnd.github.raw+json")).toBe(true);
     const commit = fake.calls.find(
       (call) => call.method === "POST" && call.path === "/repos/example-org/skills/git/commits",
     );
-    assert.equal((commit?.body as { message: string }).message, conventions_skill_message);
-    assert.deepEqual(fake.calls.at(-1), {
+    expect((commit?.body as { message: string }).message).toBe(conventions_skill_message);
+    expect(fake.calls.at(-1)).toEqual({
       method: "PATCH",
       path: "/repos/example-org/skills/git/refs/heads/main",
       body: { sha: "new-commit", force: false },
@@ -93,8 +93,10 @@ describe("syncConventionsSkill", () => {
       ".agents/skills/conventions/conventions.yml":
         sources["/repos/example-org/.github/contents/conventions.yml"]!,
     });
-    assert.deepEqual(await syncConventionsSkill(fake.request), { status: "unchanged" });
-    assert.ok(!fake.calls.some((call) => call.method === "POST" || call.method === "PATCH"));
+    expect(await syncConventionsSkill(fake.request)).toEqual({ status: "unchanged" });
+    expect(fake.calls.some((call) => call.method === "POST" || call.method === "PATCH")).toBe(
+      false,
+    );
   });
 
   it("写す元のファイルが読めなければ、何も書かずに止める", async () => {
@@ -103,55 +105,55 @@ describe("syncConventionsSkill", () => {
       path.includes("/.github/contents/conventions.yml")
         ? { status: 404, body: { message: "Not Found" } }
         : fake.request(method, path, body, accept);
-    await assert.rejects(syncConventionsSkill(request), /conventions\.yml を読む: 404/);
-    assert.ok(!fake.calls.some((call) => call.method === "POST" || call.method === "PATCH"));
+    await expect(syncConventionsSkill(request)).rejects.toThrow(/conventions\.yml を読む: 404/);
+    expect(fake.calls.some((call) => call.method === "POST" || call.method === "PATCH")).toBe(
+      false,
+    );
   });
 });
 
 describe("isConventionsSource", () => {
   it("検査器と規約のリポジトリだけを写す元にする", () => {
-    assert.equal(isConventionsSource("example-org", "organizer-bot"), true);
-    assert.equal(isConventionsSource("example-org", ".github"), true);
-    assert.equal(isConventionsSource("example-org", "skills"), false);
+    expect(isConventionsSource("example-org", "organizer-bot")).toBe(true);
+    expect(isConventionsSource("example-org", ".github")).toBe(true);
+    expect(isConventionsSource("example-org", "skills")).toBe(false);
   });
 });
 
 describe("scheduledTasks", () => {
   it("毎日の cron では conventions スキルの写しだけを動かす", () => {
-    assert.deepEqual(scheduledTasks(skill_cron), ["skill"]);
+    expect(scheduledTasks(skill_cron)).toEqual(["skill"]);
   });
 
   it("週に 1 回の cron では統計を動かす", () => {
-    assert.deepEqual(scheduledTasks(stats_cron), ["stats"]);
+    expect(scheduledTasks(stats_cron)).toEqual(["stats"]);
   });
 
   it("スキルのリポジトリがなければ、毎日の cron で何もしない", () => {
-    assert.deepEqual(
+    expect(
       scheduledTasks(skill_cron, {
         skills_repository: undefined,
         profile_repository: "example-org/.github",
       }),
-      [],
-    );
+    ).toEqual([]);
   });
 
   it("プロフィールのリポジトリがなければ、週に 1 回の cron で何もしない", () => {
-    assert.deepEqual(
+    expect(
       scheduledTasks(stats_cron, {
         skills_repository: "example-org/skills",
         profile_repository: undefined,
       }),
-      [],
-    );
+    ).toEqual([]);
   });
 
   it("知らない cron では何もしない", () => {
-    assert.deepEqual(scheduledTasks("0 0 * * *"), []);
+    expect(scheduledTasks("0 0 * * *")).toEqual([]);
   });
 
   it("wrangler.jsonc の cron と同じ式を使う", () => {
     const wrangler = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
     const crons = JSON.parse(/"crons":\s*(\[[^\]]*\])/.exec(wrangler)?.[1] ?? "[]") as string[];
-    assert.deepEqual([...crons].sort(), [stats_cron, skill_cron].sort());
+    expect([...crons].sort()).toEqual([stats_cron, skill_cron].sort());
   });
 });

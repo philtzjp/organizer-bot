@@ -85,7 +85,7 @@ runs:
       run: pnpm install --frozen-lockfile
     - shell: bash
       working-directory: .organizer-bot
-      run: pnpm exec vp check && pnpm --filter @philtz/organizer-bot run test
+      run: pnpm exec vp check && pnpm exec vp test
     - name: Worker をデプロイする
       shell: bash
       working-directory: .organizer-bot/apps/organizer-bot

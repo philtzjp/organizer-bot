@@ -20,14 +20,9 @@ export default defineConfig(
           cache: false,
           dependsOn: ["build"],
         },
-        test: {
-          command: "pnpm -r --if-present run test",
-          cache: false,
-          dependsOn: ["build"],
-        },
         verify: {
           command: [],
-          dependsOn: ["check", "fallow", "build", "test", "check:skill-sync"],
+          dependsOn: ["check", "fallow", "build", "check:skill-sync"],
         },
       },
     },

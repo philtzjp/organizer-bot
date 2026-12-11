@@ -1,6 +1,6 @@
-import assert from "node:assert/strict";
 import { createHmac, createVerify, generateKeyPairSync } from "node:crypto";
-import { afterEach, describe, it } from "node:test";
+
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { config } from "./config.ts";
 import { createAppJwt } from "./github.ts";
@@ -13,20 +13,20 @@ describe("verifySignature", () => {
   const signature = `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
 
   it("正しい署名を通す", async () => {
-    assert.equal(await verifySignature(secret, body, signature), true);
+    expect(await verifySignature(secret, body, signature)).toBe(true);
   });
 
   it("本文が書き換えられたものを止める", async () => {
-    assert.equal(await verifySignature(secret, `${body} `, signature), false);
+    expect(await verifySignature(secret, `${body} `, signature)).toBe(false);
   });
 
   it("別の secret の署名を止める", async () => {
     const other = `sha256=${createHmac("sha256", "other").update(body).digest("hex")}`;
-    assert.equal(await verifySignature(secret, body, other), false);
+    expect(await verifySignature(secret, body, other)).toBe(false);
   });
 
   it("署名のないものを止める", async () => {
-    assert.equal(await verifySignature(secret, body, null), false);
+    expect(await verifySignature(secret, body, null)).toBe(false);
   });
 });
 
@@ -38,7 +38,7 @@ describe("createAppJwt", () => {
     const now = Date.UTC(2026, 8, 30);
     const jwt = await createAppJwt("12345", pem, now);
     const [header, payload, signature] = jwt.split(".");
-    assert.deepEqual(JSON.parse(Buffer.from(header!, "base64url").toString()), {
+    expect(JSON.parse(Buffer.from(header!, "base64url").toString())).toEqual({
       alg: "RS256",
       typ: "JWT",
     });
@@ -47,13 +47,13 @@ describe("createAppJwt", () => {
       iat: number;
       exp: number;
     };
-    assert.equal(claims.iss, "12345");
-    assert.ok(claims.exp - claims.iat <= 600);
-    assert.ok(
+    expect(claims.iss).toBe("12345");
+    expect(claims.exp - claims.iat).toBeLessThanOrEqual(600);
+    expect(
       createVerify("RSA-SHA256")
         .update(`${header}.${payload}`)
         .verify(publicKey, Buffer.from(signature!, "base64url")),
-    );
+    ).toBe(true);
   });
 
   it("改行が \\n の文字になった鍵を読める", async () => {
@@ -63,7 +63,7 @@ describe("createAppJwt", () => {
       .trim()
       .replace(/\n/g, "\\n");
     const jwt = await createAppJwt("12345", pem);
-    assert.equal(jwt.split(".").length, 3);
+    expect(jwt.split(".").length).toBe(3);
   });
 
   it("1 行につながった鍵を読める", async () => {
@@ -73,12 +73,12 @@ describe("createAppJwt", () => {
       .trim()
       .replace(/\n/g, " ");
     const jwt = await createAppJwt("12345", pem);
-    assert.equal(jwt.split(".").length, 3);
+    expect(jwt.split(".").length).toBe(3);
   });
 
   it("PKCS#1 の鍵は変換を促して止める", async () => {
     const pem = privateKey.export({ type: "pkcs1", format: "pem" }).toString();
-    await assert.rejects(createAppJwt("12345", pem), /PKCS#8/);
+    await expect(createAppJwt("12345", pem)).rejects.toThrow(/PKCS#8/);
   });
 });
 
@@ -127,7 +127,7 @@ describe("webhook のイベント受付", () => {
   };
 
   it("check_suite を含む 4 つのイベントを購読対象にする", () => {
-    assert.deepEqual(handled_events, ["pull_request", "issues", "issue_comment", "check_suite"]);
+    expect(handled_events).toEqual(["pull_request", "issues", "issue_comment", "check_suite"]);
   });
 
   it("check_suite のイベントは 202 で受け付け、completed 以外は処理せず終える", async () => {
@@ -138,14 +138,14 @@ describe("webhook のイベント受付", () => {
       repository: { name: "app", owner: { login: "example-org" } },
       check_suite: { head_sha: "head-sha", pull_requests: [] },
     });
-    assert.equal(response.status, 202);
-    assert.equal(waited.length, 1);
+    expect(response.status).toBe(202);
+    expect(waited.length).toBe(1);
     await Promise.all(waited);
   });
 
   it("対象外のイベントは 204 で返す", async () => {
     const { response, waited } = await send("push", { ref: "refs/heads/main" });
-    assert.equal(response.status, 204);
-    assert.equal(waited.length, 0);
+    expect(response.status).toBe(204);
+    expect(waited.length).toBe(0);
   });
 });

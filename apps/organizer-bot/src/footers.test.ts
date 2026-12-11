@@ -1,6 +1,6 @@
-import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { describe, it } from "node:test";
+
+import { describe, expect, it } from "vite-plus/test";
 
 import { cleanFooters } from "./footers.ts";
 import type { GitHubRequest, GitHubResponse } from "./github.ts";
@@ -40,8 +40,8 @@ describe("cleanFooters", () => {
       author: "alice",
       body: `${body}\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)`,
     });
-    assert.equal(result, "stripped");
-    assert.deepEqual(fake.calls.at(-1), {
+    expect(result).toBe("stripped");
+    expect(fake.calls.at(-1)).toEqual({
       method: "PATCH",
       path: `${repo}/issues/3`,
       body: { body },
@@ -58,7 +58,7 @@ describe("cleanFooters", () => {
       author: "alice",
       body: `${body}${footer}`,
     });
-    assert.equal(pull_request.calls.at(-1)?.path, `${repo}/pulls/5`);
+    expect(pull_request.calls.at(-1)?.path).toBe(`${repo}/pulls/5`);
     const comment = createFakeGitHub();
     await cleanFooters(comment.request, {
       ...base,
@@ -67,7 +67,7 @@ describe("cleanFooters", () => {
       author: "alice",
       body: `${body}${footer}`,
     });
-    assert.equal(comment.calls.at(-1)?.path, `${repo}/issues/comments/99`);
+    expect(comment.calls.at(-1)?.path).toBe(`${repo}/issues/comments/99`);
   });
 
   it("フッターがなければ書き直さない", async () => {
@@ -79,8 +79,8 @@ describe("cleanFooters", () => {
       author: "alice",
       body,
     });
-    assert.equal(result, "unchanged");
-    assert.ok(!fake.calls.some((call) => call.method === "PATCH"));
+    expect(result).toBe("unchanged");
+    expect(fake.calls.some((call) => call.method === "PATCH")).toBe(false);
   });
 
   it("閉じるときのコメントは、書いた人によらず丸ごと消す", async () => {
@@ -98,8 +98,8 @@ describe("cleanFooters", () => {
         author: "alice",
         body: text,
       });
-      assert.equal(result, "deleted", text);
-      assert.deepEqual(fake.calls.at(-1), {
+      expect(result, text).toBe("deleted");
+      expect(fake.calls.at(-1)).toEqual({
         method: "DELETE",
         path: `${repo}/issues/comments/7`,
         body: undefined,
@@ -122,8 +122,11 @@ describe("cleanFooters", () => {
         author: "alice",
         body: text,
       });
-      assert.equal(result, "unchanged", text);
-      assert.ok(!fake.calls.some((call) => call.method === "DELETE"), text);
+      expect(result, text).toBe("unchanged");
+      expect(
+        fake.calls.some((call) => call.method === "DELETE"),
+        text,
+      ).toBe(false);
     }
   });
 
@@ -136,8 +139,8 @@ describe("cleanFooters", () => {
       author: "alice",
       body: "重複なので閉じます。",
     });
-    assert.equal(result, "unchanged");
-    assert.ok(!fake.calls.some((call) => call.method === "DELETE"));
+    expect(result).toBe("unchanged");
+    expect(fake.calls.some((call) => call.method === "DELETE")).toBe(false);
   });
 
   it("vercel[bot] のコメントは丸ごと消す", async () => {
@@ -149,8 +152,8 @@ describe("cleanFooters", () => {
       author: "vercel[bot]",
       body: "[vc]: #abc",
     });
-    assert.equal(result, "deleted");
-    assert.deepEqual(fake.calls.at(-1), {
+    expect(result).toBe("deleted");
+    expect(fake.calls.at(-1)).toEqual({
       method: "DELETE",
       path: `${repo}/issues/comments/42`,
       body: undefined,
@@ -168,7 +171,7 @@ describe("readFooterTarget", () => {
       action: "created",
       comment: { id: 7, body: "x", user: { login: "alice" } },
     };
-    assert.deepEqual(readFooterTarget("issue_comment", event), {
+    expect(readFooterTarget("issue_comment", event)).toEqual({
       owner: "example-org",
       repository: "app",
       kind: "comment",
@@ -190,6 +193,6 @@ describe("readFooterTarget", () => {
         user: { login: "alice" },
       },
     };
-    assert.equal(readFooterTarget("issues", event), undefined);
+    expect(readFooterTarget("issues", event)).toBeUndefined();
   });
 });

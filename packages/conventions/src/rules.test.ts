@@ -1,5 +1,4 @@
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, expect, it } from "vite-plus/test";
 
 import {
   allowedScope,
@@ -41,61 +40,56 @@ describe("コミットメッセージ", () => {
         is_root: true,
         changed_paths: ["README.md"],
       });
-    assert.deepEqual(root("chore(repo): リポジトリを初期化"), []);
-    assert.ok(root("Initial commit").length > 0);
-    assert.ok(
-      commit("chore(repo): リポジトリを初期化", ["README.md"], false, false, true).length > 0,
-    );
+    expect(root("chore(repo): リポジトリを初期化")).toEqual([]);
+    expect(root("Initial commit").length).toBeGreaterThan(0);
+    expect(
+      commit("chore(repo): リポジトリを初期化", ["README.md"], false, false, true).length,
+    ).toBeGreaterThan(0);
   });
 
   it("git が付けたマージと fixup の件名を見分ける", () => {
     const local = { is_merge: false, on_main: false, is_local: true };
-    assert.equal(
+    expect(
       isGitGeneratedSubject(
         conventions,
         "Merge remote-tracking branch 'origin/main' into feat/1-x",
         { ...local, is_merge: true },
       ),
+    ).toBe(true);
+    expect(isGitGeneratedSubject(conventions, "fixup! docs(docs): 命名規則を追加する", local)).toBe(
       true,
     );
-    assert.equal(
-      isGitGeneratedSubject(conventions, "fixup! docs(docs): 命名規則を追加する", local),
-      true,
-    );
-    assert.equal(
-      isGitGeneratedSubject(conventions, "docs(docs): 命名規則を追加する", local),
-      false,
-    );
+    expect(isGitGeneratedSubject(conventions, "docs(docs): 命名規則を追加する", local)).toBe(false);
 
-    assert.equal(isGitGeneratedSubject(conventions, "Merge branch 'x'", local), false);
+    expect(isGitGeneratedSubject(conventions, "Merge branch 'x'", local)).toBe(false);
   });
 
   it("type(scope): 日本語の説明 を通す", () => {
-    assert.deepEqual(commit("docs(docs): 命名規則を追加する"), []);
+    expect(commit("docs(docs): 命名規則を追加する")).toEqual([]);
   });
 
   it("scope がないものを止める", () => {
-    assert.ok(commit("docs: 命名規則を追加する").length > 0);
+    expect(commit("docs: 命名規則を追加する").length).toBeGreaterThan(0);
   });
 
   it("決めた type 以外を止める", () => {
-    assert.ok(commit("update(docs): 命名規則を追加する").length > 0);
+    expect(commit("update(docs): 命名規則を追加する").length).toBeGreaterThan(0);
   });
 
   it("英語だけの説明を止める", () => {
-    assert.ok(commit("docs(docs): add naming rules").length > 0);
+    expect(commit("docs(docs): add naming rules").length).toBeGreaterThan(0);
   });
 
   it("説明のカッコを止める", () => {
-    assert.ok(commit("docs(docs): 命名規則（案）を追加する").length > 0);
+    expect(commit("docs(docs): 命名規則（案）を追加する").length).toBeGreaterThan(0);
   });
 
   it("説明の #N を止める", () => {
-    assert.ok(commit("docs(docs): #2 の命名規則を追加する").length > 0);
+    expect(commit("docs(docs): #2 の命名規則を追加する").length).toBeGreaterThan(0);
   });
 
   it("フェーズを止める", () => {
-    assert.ok(commit("docs(docs): フェーズ 1 の命名規則を追加する").length > 0);
+    expect(commit("docs(docs): フェーズ 1 の命名規則を追加する").length).toBeGreaterThan(0);
   });
 
   it("single_line のリポジトリでは 2 行以上を止める", () => {
@@ -105,90 +99,85 @@ describe("コミットメッセージ", () => {
       on_main: false,
       is_local: false,
     });
-    assert.deepEqual(errors, ["コミットメッセージは 1 行にし、本文を書かない"]);
+    expect(errors).toEqual(["コミットメッセージは 1 行にし、本文を書かない"]);
   });
 
   it("Co-Authored-By を止める", () => {
-    assert.ok(
-      commit("docs(docs): 命名規則を追加する\n\nCo-Authored-By: someone <a@example.com>").length >
-        0,
-    );
+    expect(
+      commit("docs(docs): 命名規則を追加する\n\nCo-Authored-By: someone <a@example.com>").length,
+    ).toBeGreaterThan(0);
   });
 
   it("件名の絵文字を止める", () => {
-    assert.ok(commit("docs(docs): 命名規則を追加する 🎉").length > 0);
+    expect(commit("docs(docs): 命名規則を追加する 🎉").length).toBeGreaterThan(0);
   });
 
   it("マージコミットは merge の type だけを通す", () => {
-    assert.deepEqual(commit("merge(repo): 基本方針を追加する", undefined, true), []);
-    assert.deepEqual(
+    expect(commit("merge(repo): 基本方針を追加する", undefined, true)).toEqual([]);
+    expect(
       commit("merge(repo): 会話のモデルの固定・スレッド機能と新規モデルの追加", undefined, true),
-      [],
-    );
-    assert.ok(commit("docs(repo): 基本方針を追加する", undefined, true).length > 0);
-    assert.ok(commit("merge(repo): 基本方針を追加する").length > 0);
+    ).toEqual([]);
+    expect(commit("docs(repo): 基本方針を追加する", undefined, true).length).toBeGreaterThan(0);
+    expect(commit("merge(repo): 基本方針を追加する").length).toBeGreaterThan(0);
   });
 
   it("main の親が 1 つのコミットは merge の type だけを通す", () => {
-    assert.deepEqual(
+    expect(
       commit("merge(docs): 命名規則を追加する", ["docs/naming.md"], false, false, true),
-      [],
-    );
-    assert.ok(
-      commit("docs(docs): 命名規則を追加する", ["docs/naming.md"], false, false, true).length > 0,
-    );
+    ).toEqual([]);
+    expect(
+      commit("docs(docs): 命名規則を追加する", ["docs/naming.md"], false, false, true).length,
+    ).toBeGreaterThan(0);
   });
 
   it("main のコミットの scope も変更したディレクトリと合わせる", () => {
-    assert.ok(
-      commit("merge(repo): 命名規則を追加する", ["docs/naming.md"], false, false, true).length > 0,
-    );
+    expect(
+      commit("merge(repo): 命名規則を追加する", ["docs/naming.md"], false, false, true).length,
+    ).toBeGreaterThan(0);
   });
 
   it("ベースブランチを取り込んだマージコミットを通す", () => {
-    assert.deepEqual(
+    expect(
       commit(
         "Merge remote-tracking branch 'origin/main' into feat/6-github-stack",
         undefined,
         true,
       ),
-      [],
-    );
+    ).toEqual([]);
   });
 
   it("fixup は手元でだけ通す", () => {
-    assert.deepEqual(commit("fixup! docs(docs): 命名規則を追加する", undefined, false, true), []);
-    assert.ok(commit("fixup! docs(docs): 命名規則を追加する").length > 0);
+    expect(commit("fixup! docs(docs): 命名規則を追加する", undefined, false, true)).toEqual([]);
+    expect(commit("fixup! docs(docs): 命名規則を追加する").length).toBeGreaterThan(0);
   });
 });
 
 describe("scope と変更したファイル", () => {
   it("トップレベルのディレクトリを scope にする", () => {
-    assert.equal(allowedScope(conventions, ["docs/naming.md", "docs/setup.md"]), "docs");
+    expect(allowedScope(conventions, ["docs/naming.md", "docs/setup.md"])).toBe("docs");
   });
 
   it("隠しディレクトリはドットを含める", () => {
-    assert.equal(allowedScope(conventions, [".github/workflows/ci.yml"]), ".github");
+    expect(allowedScope(conventions, [".github/workflows/ci.yml"])).toBe(".github");
   });
 
   it("apps と stacks と packages の下は、その下のディレクトリ名にする", () => {
-    assert.equal(allowedScope(conventions, ["stacks/github/src/teams.ts"]), "github");
-    assert.equal(allowedScope(conventions, ["packages/conventions/src/rules.ts"]), "conventions");
-    assert.equal(allowedScope(conventions, ["apps/organizer-bot/src/index.ts"]), "organizer-bot");
+    expect(allowedScope(conventions, ["stacks/github/src/teams.ts"])).toBe("github");
+    expect(allowedScope(conventions, ["packages/conventions/src/rules.ts"])).toBe("conventions");
+    expect(allowedScope(conventions, ["apps/organizer-bot/src/index.ts"])).toBe("organizer-bot");
   });
 
   it("複数のディレクトリやリポジトリ直下は repo にする", () => {
-    assert.equal(allowedScope(conventions, ["docs/naming.md", "README.md"]), "repo");
-    assert.equal(allowedScope(conventions, ["README.md"]), "repo");
-    assert.equal(
+    expect(allowedScope(conventions, ["docs/naming.md", "README.md"])).toBe("repo");
+    expect(allowedScope(conventions, ["README.md"])).toBe("repo");
+    expect(
       allowedScope(conventions, ["stacks/github/src/a.ts", "packages/conventions/src/b.ts"]),
-      "repo",
-    );
+    ).toBe("repo");
   });
 
   it("変更したファイルと合わない scope を止める", () => {
-    assert.ok(commit("docs(repo): 命名規則を追加する", ["docs/naming.md"]).length > 0);
-    assert.deepEqual(commit("docs(docs): 命名規則を追加する", ["docs/naming.md"]), []);
+    expect(commit("docs(repo): 命名規則を追加する", ["docs/naming.md"]).length).toBeGreaterThan(0);
+    expect(commit("docs(docs): 命名規則を追加する", ["docs/naming.md"])).toEqual([]);
   });
 });
 
@@ -214,55 +203,54 @@ const issue_body = [
 
 describe("Issue", () => {
   it("テンプレートどおりの本文を通す", () => {
-    assert.deepEqual(checkIssue(conventions, "docs(docs): 命名規則を追加する", issue_body), []);
+    expect(checkIssue(conventions, "docs(docs): 命名規則を追加する", issue_body)).toEqual([]);
   });
 
   it("bot が書く、-bot で終わる名前だけの署名を通す", () => {
-    assert.deepEqual(
+    expect(
       checkIssue(
         conventions,
         "docs(docs): 命名規則を追加する",
         issue_body.replace("✳︎ Anthropic Claude Opus 5.5", "✳︎ philtz-organizer-bot"),
       ),
-      [],
-    );
-    assert.ok(
+    ).toEqual([]);
+    expect(
       checkIssue(
         conventions,
         "docs(docs): 命名規則を追加する",
         issue_body.replace("✳︎ Anthropic Claude Opus 5.5", "✳︎ claude"),
-      ).length > 0,
-    );
+      ).length,
+    ).toBeGreaterThan(0);
   });
 
   it("署名がないものを止める", () => {
-    assert.ok(
+    expect(
       checkIssue(
         conventions,
         "docs(docs): 命名規則を追加する",
         issue_body.split("\n").slice(2).join("\n"),
-      ).length > 0,
-    );
+      ).length,
+    ).toBeGreaterThan(0);
   });
 
   it("必須の欄が空のものを止める", () => {
-    assert.ok(
+    expect(
       checkIssue(
         conventions,
         "docs(docs): 命名規則を追加する",
         issue_body.replace("- 理由を書く。", ""),
-      ).length > 0,
-    );
+      ).length,
+    ).toBeGreaterThan(0);
   });
 
   it("受け入れ条件がタスクリストでないものを止める", () => {
-    assert.ok(
+    expect(
       checkIssue(
         conventions,
         "docs(docs): 命名規則を追加する",
         issue_body.replace("- [ ] 条件", "- 条件"),
-      ).length > 0,
-    );
+      ).length,
+    ).toBeGreaterThan(0);
   });
 
   it("欄の順番が違うものを止める", () => {
@@ -270,7 +258,9 @@ describe("Issue", () => {
       .replace("## 背景", "## 仮")
       .replace("## 作業範囲", "## 背景")
       .replace("## 仮", "## 作業範囲");
-    assert.ok(checkIssue(conventions, "docs(docs): 命名規則を追加する", swapped).length > 0);
+    expect(
+      checkIssue(conventions, "docs(docs): 命名規則を追加する", swapped).length,
+    ).toBeGreaterThan(0);
   });
 
   it("背景の最初の行が箇条書きでないものを止める", () => {
@@ -279,7 +269,7 @@ describe("Issue", () => {
       "docs(docs): 命名規則を追加する",
       issue_body.replace("- 理由を書く。", "理由を書く。"),
     );
-    assert.ok(errors.includes("「背景」は、すべての行を - の箇条書きで書く"));
+    expect(errors).toContain("「背景」は、すべての行を - の箇条書きで書く");
   });
 
   it("背景の 2 行目以降に地の文があるものを止める", () => {
@@ -288,7 +278,7 @@ describe("Issue", () => {
       "docs(docs): 命名規則を追加する",
       issue_body.replace("- 理由を書く。", "- 理由を書く。\n\n補足の文。"),
     );
-    assert.ok(errors.includes("「背景」は、すべての行を - の箇条書きで書く"));
+    expect(errors).toContain("「背景」は、すべての行を - の箇条書きで書く");
   });
 
   it("作業範囲も箇条書きでないものを止める", () => {
@@ -297,7 +287,7 @@ describe("Issue", () => {
       "docs(docs): 命名規則を追加する",
       issue_body.replace("- やること", "やること"),
     );
-    assert.ok(errors.includes("「作業範囲」は、すべての行を - の箇条書きで書く"));
+    expect(errors).toContain("「作業範囲」は、すべての行を - の箇条書きで書く");
   });
 
   it("字下げした子の項目、続きの行、コードブロックは通す", () => {
@@ -305,7 +295,7 @@ describe("Issue", () => {
       "- やること",
       "- やること\n  - 子の項目\n  続きの行\n\n```sh\npnpm run skills\n```",
     );
-    assert.deepEqual(checkIssue(conventions, "docs(docs): 命名規則を追加する", body), []);
+    expect(checkIssue(conventions, "docs(docs): 命名規則を追加する", body)).toEqual([]);
   });
 
   it("受け入れ条件にタスクリストでない行があるものを止める", () => {
@@ -314,7 +304,7 @@ describe("Issue", () => {
       "docs(docs): 命名規則を追加する",
       issue_body.replace("- [ ] 条件", "- [ ] 条件\n- 補足"),
     );
-    assert.ok(errors.includes("「受け入れ条件」は、すべての行を - [ ] のタスクリストで書く"));
+    expect(errors).toContain("「受け入れ条件」は、すべての行を - [ ] のタスクリストで書く");
   });
 
   it("決まっていない欄と、## のほかの見出しと、同じ欄の 2 回目を止める", () => {
@@ -323,9 +313,9 @@ describe("Issue", () => {
       "docs(docs): 命名規則を追加する",
       `${issue_body}\n\n## 概要\n\n- 何か\n\n### 小見出し\n\n## 備考\n\n- また`,
     );
-    assert.ok(errors.some((error) => error.startsWith("決まっていない欄を書かない: 概要")));
-    assert.ok(errors.some((error) => error.startsWith("見出しは ## だけを使う")));
-    assert.ok(errors.includes("同じ欄を 2 回書かない: 備考"));
+    expect(errors.some((error) => error.startsWith("決まっていない欄を書かない: 概要"))).toBe(true);
+    expect(errors.some((error) => error.startsWith("見出しは ## だけを使う"))).toBe(true);
+    expect(errors).toContain("同じ欄を 2 回書かない: 備考");
   });
 
   it("コードブロックの中の # は見出しとして扱わない", () => {
@@ -333,7 +323,7 @@ describe("Issue", () => {
       "- やること",
       "- やること\n\n```sh\n# コメント\n## コメント\n```",
     );
-    assert.deepEqual(checkIssue(conventions, "docs(docs): 命名規則を追加する", body), []);
+    expect(checkIssue(conventions, "docs(docs): 命名規則を追加する", body)).toEqual([]);
   });
 
   it("署名と最初の見出しの間の文を止める", () => {
@@ -345,11 +335,11 @@ describe("Issue", () => {
         "✳︎ Anthropic Claude Opus 5.5\n\n前置きの文。\n",
       ),
     );
-    assert.ok(errors.includes("署名と最初の見出しの間に文を書かない"));
+    expect(errors).toContain("署名と最初の見出しの間に文を書かない");
   });
 
   it("タイトルの形を止める", () => {
-    assert.ok(checkIssue(conventions, "命名規則を追加する", issue_body).length > 0);
+    expect(checkIssue(conventions, "命名規則を追加する", issue_body).length).toBeGreaterThan(0);
   });
 });
 
@@ -371,21 +361,19 @@ const pull_request_body = [
 
 describe("PR", () => {
   it("テンプレートどおりの本文を通す", () => {
-    assert.deepEqual(
+    expect(
       checkPullRequest(conventions, "docs(docs): 命名規則を追加する", pull_request_body),
-      [],
-    );
+    ).toEqual([]);
   });
 
   it("関連 Issue の欄はなくてもよい", () => {
-    assert.deepEqual(
+    expect(
       checkPullRequest(
         conventions,
         "docs(docs): 命名規則を追加する",
         pull_request_body.replace("\n\n## 関連 Issue\n\n- #2", ""),
       ),
-      [],
-    );
+    ).toEqual([]);
   });
 
   it("受け入れ条件や影響範囲・残リスクの欄を止める", () => {
@@ -397,11 +385,11 @@ describe("PR", () => {
         "## 受け入れ条件\n\n- [ ] 条件\n\n## 影響範囲・残リスク\n\n- なし\n\n## 関連 Issue",
       ),
     );
-    assert.ok(
+    expect(
       errors.some((error) =>
         error.startsWith("決まっていない欄を書かない: 受け入れ条件、影響範囲・残リスク"),
       ),
-    );
+    ).toBe(true);
   });
 
   it("タスクリストの欄を決めれば、タスクリストを求める", () => {
@@ -410,7 +398,7 @@ describe("PR", () => {
       pull_request: { ...conventions.pull_request, task_list_section: "作業範囲" },
     };
     const errors = checkPullRequest(rules, "docs(docs): 命名規則を追加する", pull_request_body);
-    assert.ok(errors.includes("「作業範囲」は、すべての行を - [ ] のタスクリストで書く"));
+    expect(errors).toContain("「作業範囲」は、すべての行を - [ ] のタスクリストで書く");
   });
 
   it("最後の欄のあとのフッターは、欄の地の文として数えない", () => {
@@ -419,7 +407,7 @@ describe("PR", () => {
       "docs(docs): 命名規則を追加する",
       pull_request_body + "\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)",
     );
-    assert.deepEqual(errors, ["Claude Code のフッターを書かない"]);
+    expect(errors).toEqual(["Claude Code のフッターを書かない"]);
   });
 
   it("作業範囲に地の文があるものを止める", () => {
@@ -428,29 +416,29 @@ describe("PR", () => {
       "docs(docs): 命名規則を追加する",
       pull_request_body.replace("- やったこと", "やったこと。"),
     );
-    assert.ok(errors.includes("「作業範囲」は、すべての行を - の箇条書きで書く"));
+    expect(errors).toContain("「作業範囲」は、すべての行を - の箇条書きで書く");
   });
 
   it("Issue を自動で閉じるキーワードを止める", () => {
-    assert.ok(
+    expect(
       checkPullRequest(
         conventions,
         "docs(docs): 命名規則を追加する",
         pull_request_body.replace("- 理由を書く。", "- Closes #2"),
-      ).length > 0,
-    );
+      ).length,
+    ).toBeGreaterThan(0);
   });
 });
 
 describe("tag", () => {
   it("v を付けた semver を通す", () => {
-    assert.deepEqual(checkTag(conventions, "v1.2.3"), []);
-    assert.deepEqual(checkTag(conventions, "v1.2.3-rc.1"), []);
+    expect(checkTag(conventions, "v1.2.3")).toEqual([]);
+    expect(checkTag(conventions, "v1.2.3-rc.1")).toEqual([]);
   });
 
   it("それ以外を止める", () => {
-    assert.ok(checkTag(conventions, "1.2.3").length > 0);
-    assert.ok(checkTag(conventions, "release-1").length > 0);
+    expect(checkTag(conventions, "1.2.3").length).toBeGreaterThan(0);
+    expect(checkTag(conventions, "release-1").length).toBeGreaterThan(0);
   });
 });
 
@@ -462,8 +450,8 @@ describe("フッター", () => {
       conventions,
       `${body}\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n`,
     );
-    assert.equal(result.body, body);
-    assert.deepEqual(result.removed, ["Claude Code"]);
+    expect(result.body).toBe(body);
+    expect(result.removed).toEqual(["Claude Code"]);
   });
 
   it("Claude Code の Web のフッターを区切りの線ごと取り除く", () => {
@@ -471,12 +459,12 @@ describe("フッター", () => {
       conventions,
       `${body}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_`,
     );
-    assert.equal(result.body, body);
+    expect(result.body).toBe(body);
   });
 
   it("Claude Code のセッションの URL の行を取り除く", () => {
     const result = stripFooters(conventions, `${body}\n\nhttps://claude.ai/code/session_01ABCdef`);
-    assert.equal(result.body, body);
+    expect(result.body).toBe(body);
   });
 
   it("Cursor の印と画像リンクを取り除く", () => {
@@ -487,8 +475,8 @@ describe("フッター", () => {
       "",
     ].join("\n");
     const result = stripFooters(conventions, `${body}\n${cursor}`);
-    assert.equal(result.body, body);
-    assert.deepEqual(result.removed, ["Cursor"]);
+    expect(result.body).toBe(body);
+    expect(result.removed).toEqual(["Cursor"]);
   });
 
   it("Blacksmith のフッターの行を取り除く", () => {
@@ -496,7 +484,7 @@ describe("フッター", () => {
       conventions,
       `${body}\n\n<sub>Powered by [Blacksmith](https://blacksmith.sh)</sub>`,
     );
-    assert.equal(result.body, body);
+    expect(result.body).toBe(body);
   });
 
   it("フッターの形を説明する行は残す", () => {
@@ -509,15 +497,15 @@ describe("フッター", () => {
       "- Claude Code の CLI の `🤖 Generated with [Claude Code](https://claude.com/claude-code)`",
     ].join("\n");
     const result = stripFooters(conventions, text);
-    assert.deepEqual(result.removed, []);
-    assert.equal(result.body, text);
+    expect(result.removed).toEqual([]);
+    expect(result.body).toBe(text);
   });
 
   it("本文の中でツールに触れた文は残す", () => {
     const text = `${body}\n\nClaude Code で生成したコードを Blacksmith のランナーで試した。\`claude.ai/code\` は使わない。`;
     const result = stripFooters(conventions, text);
-    assert.equal(result.body, text);
-    assert.deepEqual(result.removed, []);
+    expect(result.body).toBe(text);
+    expect(result.removed).toEqual([]);
   });
 
   it("フッターのある Issue は違反にする", () => {
@@ -526,14 +514,14 @@ describe("フッター", () => {
       "docs(docs): 命名規則を追加する",
       `${issue_body}\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)`,
     );
-    assert.ok(errors.includes("Claude Code のフッターを書かない"));
+    expect(errors).toContain("Claude Code のフッターを書かない");
   });
 
   it("コミットメッセージのセッションの URL は止める", () => {
-    assert.ok(
+    expect(
       commit("docs(docs): 命名規則を追加する\n\nClaude-Session: https://claude.ai/code/session_1")
-        .length > 0,
-    );
+        .length,
+    ).toBeGreaterThan(0);
   });
 });
 
@@ -542,32 +530,30 @@ describe("説明の判定の指示", () => {
     const prompt = semanticLintPrompt(
       "feat(github): Environment を消す準備として protect を外せるようにする",
     );
-    assert.ok(
-      prompt.includes("Description: Environment を消す準備として protect を外せるようにする"),
+    expect(prompt).toContain(
+      "Description: Environment を消す準備として protect を外せるようにする",
     );
-    assert.ok(!prompt.includes("feat(github)"));
+    expect(prompt).not.toContain("feat(github)");
   });
 
   it("type と scope を判定しないよう指示する", () => {
-    assert.ok(semanticLintPrompt("docs(docs): 命名規則を追加する").includes("do not judge them"));
+    expect(semanticLintPrompt("docs(docs): 命名規則を追加する")).toContain("do not judge them");
   });
 
   it("形の合わない件名は、そのまま渡す", () => {
-    assert.ok(semanticLintPrompt("update").includes("Description: update"));
+    expect(semanticLintPrompt("update")).toContain("Description: update");
   });
 
   it("要約した件名を許容し、列挙した長い件名には要約を促す例を含む", () => {
     const prompt = semanticLintPrompt(
       "merge(repo): 会話のモデルの固定・スレッド機能と新規モデルの追加",
     );
-    assert.ok(prompt.includes("Description: 会話のモデルの固定・スレッド機能と新規モデルの追加"));
-    assert.ok(prompt.includes("PASS examples:"));
-    assert.ok(prompt.includes("'会話のモデルの固定・スレッド機能と新規モデルの追加'"));
-    assert.ok(prompt.includes("FAIL examples:"));
-    assert.ok(
-      prompt.includes(
-        "'会話のモデルを Auto に固定し、モデルを選べるスレッドと秘密のスレッドと Abliterated Large V2 を足す'",
-      ),
+    expect(prompt).toContain("Description: 会話のモデルの固定・スレッド機能と新規モデルの追加");
+    expect(prompt).toContain("PASS examples:");
+    expect(prompt).toContain("'会話のモデルの固定・スレッド機能と新規モデルの追加'");
+    expect(prompt).toContain("FAIL examples:");
+    expect(prompt).toContain(
+      "'会話のモデルを Auto に固定し、モデルを選べるスレッドと秘密のスレッドと Abliterated Large V2 を足す'",
     );
   });
 });
