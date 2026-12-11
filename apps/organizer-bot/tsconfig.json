@@ -1,11 +1,8 @@
 {
-    "extends": "@philtz/tsconfig/base.json",
-    "compilerOptions": {
-        "rootDir": "src",
-        "noEmit": true,
-        "allowImportingTsExtensions": true,
-        "erasableSyntaxOnly": true,
-        "lib": ["es2024", "dom"]
-    },
-    "include": ["src"]
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "lib": ["ESNext", "DOM"]
+  },
+  "include": ["src"]
 }

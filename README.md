@@ -10,11 +10,11 @@ GitHub の組織の運用を手伝う GitHub App の bot です。Philtz の組�
 
 ## 中身
 
-| 場所 | 中身 |
-|---|---|
-| `apps/organizer-bot` | Worker |
-| `packages/conventions` | 書式の検査器。Worker、手元の commit-msg hook、Actions の検査が使う |
-| `.github/workflows/conventions.yml` | ほかのリポジトリから呼べる、書式の検査の workflow |
+| 場所                                | 中身                                                               |
+| ----------------------------------- | ------------------------------------------------------------------ |
+| `apps/organizer-bot`                | Worker                                                             |
+| `packages/conventions`              | 書式の検査器。Worker、手元の commit-msg hook、Actions の検査が使う |
+| `.github/workflows/conventions.yml` | ほかのリポジトリから呼べる、書式の検査の workflow                  |
 
 書式の規約の正本は、このリポジトリではなく、組織の `.github` リポジトリの `conventions.yml` にあります。`packages/conventions/fixtures/conventions.yml` は、テストのための写しです。
 
@@ -63,17 +63,17 @@ GitHub App を作り、組織に入れたうえで、次を用意します。Phi
 
 App の設定の画面で、次のように変えます。
 
-| 項目 | 値 |
-|---|---|
-| Webhook の Active | 入れる |
-| Webhook URL | `https://<WORKER_DOMAIN>/webhook` |
-| Webhook secret | `openssl rand -hex 32` で作った値 |
-| Repository の Contents | Read and write |
-| Repository の Pull requests | Read and write |
-| Repository の Checks | Read-only |
-| Repository の Commit statuses | Read and write |
-| Repository の Issues | Read and write |
-| Subscribe to events | Pull request、Issues、Issue comment、Check suite |
+| 項目                          | 値                                               |
+| ----------------------------- | ------------------------------------------------ |
+| Webhook の Active             | 入れる                                           |
+| Webhook URL                   | `https://<WORKER_DOMAIN>/webhook`                |
+| Webhook secret                | `openssl rand -hex 32` で作った値                |
+| Repository の Contents        | Read and write                                   |
+| Repository の Pull requests   | Read and write                                   |
+| Repository の Checks          | Read-only                                        |
+| Repository の Commit statuses | Read and write                                   |
+| Repository の Issues          | Read and write                                   |
+| Subscribe to events           | Pull request、Issues、Issue comment、Check suite |
 
 ### 2. 秘密鍵を PKCS#8 に変える
 
@@ -97,10 +97,10 @@ pnpm --filter @philtz/organizer-bot exec wrangler secret put GH_WEBHOOK_SECRET
 
 デプロイの手順は、composite action の `.github/actions/deploy-worker` にあります。呼んだ側の job が自分の Environment の variable と secret を入力として渡すので、組織の鍵はその組織のリポジトリに置きます。ほかの組織の鍵をこのリポジトリに置かないでください。再利用 workflow にしないのは、呼ばれた側から呼んだ側の Environment の secret を読めないためです。
 
-| 組織 | App | 呼ぶリポジトリ | Environment |
-|---|---|---|---|
+| 組織     | App                  | 呼ぶリポジトリ                     | Environment  |
+| -------- | -------------------- | ---------------------------------- | ------------ |
 | philtzjp | philtz-organizer-bot | philtzjp/organizer-bot の `deploy` | `cloudflare` |
-| osaxyz | osaxyz-organizer-bot | osaxyz/organizer-bot | `cloudflare` |
+| osaxyz   | osaxyz-organizer-bot | osaxyz/organizer-bot               | `cloudflare` |
 
 philtzjp の分は、main に Worker か検査器の変更が入ると `deploy` がデプロイします。
 
@@ -108,37 +108,37 @@ philtzjp の分は、main に Worker か検査器の変更が入ると `deploy` 
 
 ```yaml
 jobs:
-    deploy:
-        runs-on: ubuntu-latest
-        environment: cloudflare
-        steps:
-            - uses: philtzjp/organizer-bot/.github/actions/deploy-worker@main
-              with:
-                  cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-                  cloudflare-account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-                  worker-domain: ${{ vars.WORKER_DOMAIN }}
-                  organization: ${{ vars.ORGANIZATION }}
-                  bot-login: ${{ vars.BOT_LOGIN }}
-                  bot-user-id: ${{ vars.BOT_USER_ID }}
-                  conventions-repository: ${{ vars.CONVENTIONS_REPOSITORY }}
-                  checker-repository: ${{ vars.CHECKER_REPOSITORY }}
+  deploy:
+    runs-on: ubuntu-latest
+    environment: cloudflare
+    steps:
+      - uses: philtzjp/organizer-bot/.github/actions/deploy-worker@main
+        with:
+          cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          cloudflare-account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          worker-domain: ${{ vars.WORKER_DOMAIN }}
+          organization: ${{ vars.ORGANIZATION }}
+          bot-login: ${{ vars.BOT_LOGIN }}
+          bot-user-id: ${{ vars.BOT_USER_ID }}
+          conventions-repository: ${{ vars.CONVENTIONS_REPOSITORY }}
+          checker-repository: ${{ vars.CHECKER_REPOSITORY }}
 ```
 
 Environment には次を入れます。
 
-| 種類 | 名前 | 値 |
-|---|---|---|
-| secret | `CLOUDFLARE_API_TOKEN` | Workers の Editor の権限を持つ Cloudflare の token |
-| variable | `CLOUDFLARE_ACCOUNT_ID` | Worker を置く Cloudflare のアカウントの ID |
-| variable | `WORKER_DOMAIN` | webhook を受けるドメイン。任意で、なければ `organizer-bot.<アカウントのサブドメイン>.workers.dev` で受ける |
-| variable | `ORGANIZATION` | 組織の login |
-| variable | `BOT_LOGIN` | App の slug |
-| variable | `BOT_USER_ID` | bot のユーザーの ID |
-| variable | `CONVENTIONS_REPOSITORY` | 規約の正本のリポジトリ。`<owner>/.github` |
-| variable | `CHECKER_REPOSITORY` | このリポジトリ。`<owner>/organizer-bot` |
-| variable | `SKILLS_REPOSITORY` | conventions スキルを置くリポジトリ。任意で、なければ conventions スキルを写さない |
-| variable | `PROFILE_REPOSITORY` | 統計の画像を置くリポジトリ。任意で、なければ統計のグラフを作らない |
-| variable | `STATS_EXCLUDED_REPOSITORIES` | 統計から外すリポジトリの名前。カンマで区切る |
+| 種類     | 名前                          | 値                                                                                                         |
+| -------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| secret   | `CLOUDFLARE_API_TOKEN`        | Workers の Editor の権限を持つ Cloudflare の token                                                         |
+| variable | `CLOUDFLARE_ACCOUNT_ID`       | Worker を置く Cloudflare のアカウントの ID                                                                 |
+| variable | `WORKER_DOMAIN`               | webhook を受けるドメイン。任意で、なければ `organizer-bot.<アカウントのサブドメイン>.workers.dev` で受ける |
+| variable | `ORGANIZATION`                | 組織の login                                                                                               |
+| variable | `BOT_LOGIN`                   | App の slug                                                                                                |
+| variable | `BOT_USER_ID`                 | bot のユーザーの ID                                                                                        |
+| variable | `CONVENTIONS_REPOSITORY`      | 規約の正本のリポジトリ。`<owner>/.github`                                                                  |
+| variable | `CHECKER_REPOSITORY`          | このリポジトリ。`<owner>/organizer-bot`                                                                    |
+| variable | `SKILLS_REPOSITORY`           | conventions スキルを置くリポジトリ。任意で、なければ conventions スキルを写さない                          |
+| variable | `PROFILE_REPOSITORY`          | 統計の画像を置くリポジトリ。任意で、なければ統計のグラフを作らない                                         |
+| variable | `STATS_EXCLUDED_REPOSITORIES` | 統計から外すリポジトリの名前。カンマで区切る                                                               |
 
 ## webhook の secret を入れ替える
 

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
+  "extends": "npm:@startingpoint/config/fallow.jsonc",
+  "ignorePatterns": [".agents/**", ".claude/**", "packages/conventions/skill/**"],
+  "ignoreBinaries": ["claude", "codex"],
+  "entry": [
+    "apps/organizer-bot/src/index.ts",
+    "packages/conventions/src/cli.ts",
+    "packages/conventions/build.ts",
+  ],
+}
