@@ -7,7 +7,7 @@
   },
   "scripts": {
     "build": "node build.ts",
-    "test": "node --test \"src/**/*.test.ts\""
+    "test": "vp test"
   },
   "dependencies": {
     "yaml": "^2.9.1"

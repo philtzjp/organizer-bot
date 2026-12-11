@@ -1,6 +1,6 @@
-import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { beforeEach, describe, it } from "node:test";
+
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import type { GitHubRequest, GitHubResponse } from "./github.ts";
 import {
@@ -137,11 +137,11 @@ describe("mergePullRequest", () => {
 
   it("決めた件名で squash のマージを GitHub に頼む", async () => {
     const result = await mergePullRequest(fake.request, target);
-    assert.deepEqual(result, { status: "pending", uuid: "merge-uuid" });
+    expect(result).toEqual({ status: "pending", uuid: "merge-uuid" });
     const requested = fake.calls.find(
       (call) => call.method === "PUT" && call.path.endsWith("/merge-async"),
     );
-    assert.deepEqual(requested?.body, {
+    expect(requested?.body).toEqual({
       merge_method: "squash",
       merge_action: "direct_merge",
       commit_title: "merge(docs): 命名規則を追加する",
@@ -157,19 +157,19 @@ describe("mergePullRequest", () => {
       (call) => call.method === "PUT" && call.path.endsWith("/merge-async"),
     );
     const body = requested?.body as { commit_title: string; commit_message: string };
-    assert.ok(!/#\d+/.test(body.commit_title));
-    assert.ok(!/co-authored-by/i.test(body.commit_title));
-    assert.equal(body.commit_message, "");
+    expect(body.commit_title).not.toMatch(/#\d+/);
+    expect(body.commit_title).not.toMatch(/co-authored-by/i);
+    expect(body.commit_message).toBe("");
   });
 
   it("ブランチも main も自分では書き換えない", async () => {
     await mergePullRequest(fake.request, target);
-    assert.ok(
-      !fake.calls.some(
+    expect(
+      fake.calls.some(
         (call) =>
           call.method === "PATCH" || (call.method === "POST" && call.path.includes("/git/")),
       ),
-    );
+    ).toBe(false);
   });
 
   it("GitHub がすぐにマージしたら、マージ済みと返す", async () => {
@@ -179,7 +179,7 @@ describe("mergePullRequest", () => {
         body: { status: "merged", sha: "merge-sha" },
       },
     });
-    assert.deepEqual(await mergePullRequest(fake.request, target), {
+    expect(await mergePullRequest(fake.request, target)).toEqual({
       status: "merged",
       sha: "merge-sha",
     });
@@ -193,8 +193,8 @@ describe("mergePullRequest", () => {
       },
     });
     const result = await mergePullRequest(fake.request, target);
-    assert.equal(result.status, "refused");
-    assert.ok(result.status === "refused" && result.reasons[0]!.includes("draft"));
+    expect(result.status).toBe("refused");
+    expect(result.status === "refused" && result.reasons[0]!.includes("draft")).toBe(true);
   });
 
   it("複数のディレクトリにまたがる PR は repo を scope にする", async () => {
@@ -208,8 +208,7 @@ describe("mergePullRequest", () => {
     const requested = fake.calls.find(
       (call) => call.method === "PUT" && call.path.endsWith("/merge-async"),
     );
-    assert.equal(
-      (requested?.body as { commit_title: string }).commit_title,
+    expect((requested?.body as { commit_title: string }).commit_title).toBe(
       "merge(repo): 命名規則を追加する",
     );
   });
@@ -223,23 +222,23 @@ describe("mergePullRequest", () => {
       },
     });
     const result = await mergePullRequest(fake.request, target);
-    assert.equal(result.status, "pending");
+    expect(result.status).toBe("pending");
   });
 
   it("本文が規約に合っていない PR はマージしない", async () => {
     fake = createFakeGitHub(withPullRequest({ body: "説明だけの本文" }));
     const result = await mergePullRequest(fake.request, target);
-    assert.equal(result.status, "refused");
-    assert.ok(
-      !fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
-    );
+    expect(result.status).toBe("refused");
+    expect(
+      fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
+    ).toBe(false);
   });
 
   it("Draft の PR はマージしない", async () => {
     fake = createFakeGitHub(withPullRequest({ draft: true }));
     const result = await mergePullRequest(fake.request, target);
-    assert.equal(result.status, "refused");
-    assert.ok(!fake.calls.some((call) => call.method === "PATCH"));
+    expect(result.status).toBe("refused");
+    expect(fake.calls.some((call) => call.method === "PATCH")).toBe(false);
   });
 
   it("fork からの PR はマージしない", async () => {
@@ -247,13 +246,13 @@ describe("mergePullRequest", () => {
       withPullRequest({ head: { ref: "x", sha: "head-sha", repo: { full_name: "someone/hp" } } }),
     );
     const result = await mergePullRequest(fake.request, target);
-    assert.equal(result.status, "refused");
+    expect(result.status).toBe("refused");
   });
 
   it("タイトルの形が違う PR はマージしない", async () => {
     fake = createFakeGitHub(withPullRequest({ title: "命名規則を追加する" }));
     const result = await mergePullRequest(fake.request, target);
-    assert.equal(result.status, "refused");
+    expect(result.status).toBe("refused");
   });
 
   it("PR の head がブランチの先頭に追いついていなければマージしない", async () => {
@@ -264,14 +263,14 @@ describe("mergePullRequest", () => {
       },
     });
     const result = await mergePullRequest(stale.request, target);
-    assert.equal(result.status, "refused");
-    assert.ok(
+    expect(result.status).toBe("refused");
+    expect(
       result.status === "refused" &&
         result.reasons.some((reason) => reason.includes("ブランチの先頭")),
-    );
-    assert.ok(
-      !stale.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
-    );
+    ).toBe(true);
+    expect(
+      stale.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
+    ).toBe(false);
   });
 
   it("main に追いついていない PR はマージしない", async () => {
@@ -282,7 +281,7 @@ describe("mergePullRequest", () => {
       },
     });
     const result = await mergePullRequest(fake.request, target);
-    assert.deepEqual(result, {
+    expect(result).toEqual({
       status: "refused",
       reasons: ["ブランチが main に追いついていない"],
     });
@@ -300,13 +299,13 @@ describe("mergePullRequest", () => {
       },
     });
     const result = await mergePullRequest(fake.request, target);
-    assert.deepEqual(result, {
+    expect(result).toEqual({
       status: "waiting",
       reasons: ["必須の検査 verify がまだ終わっていない"],
     });
-    assert.ok(
-      !fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
-    );
+    expect(
+      fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
+    ).toBe(false);
   });
 
   it("必須の検査が失敗している PR はマージしない", async () => {
@@ -321,7 +320,7 @@ describe("mergePullRequest", () => {
       },
     });
     const result = await mergePullRequest(fake.request, target);
-    assert.deepEqual(result, { status: "refused", reasons: ["必須の検査 verify が失敗している"] });
+    expect(result).toEqual({ status: "refused", reasons: ["必須の検査 verify が失敗している"] });
   });
 
   it("別の App が出した同じ名前の検査は数えない", async () => {
@@ -336,13 +335,13 @@ describe("mergePullRequest", () => {
       },
     });
     const result = await mergePullRequest(fake.request, target);
-    assert.deepEqual(result, {
+    expect(result).toEqual({
       status: "waiting",
       reasons: ["必須の検査 verify がまだ終わっていない"],
     });
-    assert.ok(
-      !fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
-    );
+    expect(
+      fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
+    ).toBe(false);
   });
 
   it("検査が実行中でもほかの拒否理由があれば拒否を返す", async () => {
@@ -361,7 +360,7 @@ describe("mergePullRequest", () => {
       },
     });
     const result = await mergePullRequest(fake.request, target);
-    assert.deepEqual(result, {
+    expect(result).toEqual({
       status: "refused",
       reasons: ["ブランチが main に追いついていない", "必須の検査 verify がまだ終わっていない"],
     });
@@ -394,7 +393,7 @@ describe("mergePullRequest", () => {
       },
     });
     const result = await mergePullRequest(fake.request, target);
-    assert.deepEqual(result, {
+    expect(result).toEqual({
       status: "refused",
       reasons: ["必須の検査 lint が失敗している", "必須の検査 verify がまだ終わっていない"],
     });
@@ -427,13 +426,13 @@ describe("必須の検査が決まっていないリポジトリ", () => {
       ),
     );
     const result = await mergePullRequest(fake.request, target);
-    assert.deepEqual(result, {
+    expect(result).toEqual({
       status: "waiting",
       reasons: ["検査 verify がまだ終わっていない", "workflow ci がまだ終わっていない"],
     });
-    assert.ok(
-      !fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
-    );
+    expect(
+      fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
+    ).toBe(false);
   });
 
   it("CI が失敗していればマージしない", async () => {
@@ -444,7 +443,7 @@ describe("必須の検査が決まっていないリポジトリ", () => {
         [{ context: "example-bot/conventions", state: "success" }],
       ),
     );
-    assert.deepEqual(await mergePullRequest(fake.request, target), {
+    expect(await mergePullRequest(fake.request, target)).toEqual({
       status: "refused",
       reasons: ["検査 verify が失敗している"],
     });
@@ -463,7 +462,7 @@ describe("必須の検査が決まっていないリポジトリ", () => {
         ],
       ),
     );
-    assert.deepEqual(await mergePullRequest(fake.request, target), {
+    expect(await mergePullRequest(fake.request, target)).toEqual({
       status: "pending",
       uuid: "merge-uuid",
     });
@@ -477,7 +476,7 @@ describe("必須の検査が決まっていないリポジトリ", () => {
         [{ context: "example-bot/conventions", state: "success" }],
       ),
     );
-    assert.deepEqual(await mergePullRequest(fake.request, target), {
+    expect(await mergePullRequest(fake.request, target)).toEqual({
       status: "pending",
       uuid: "merge-uuid",
     });
@@ -496,10 +495,10 @@ describe("必須の検査が決まっていないリポジトリ", () => {
       },
     });
     const result = await mergePullRequest(fake.request, target);
-    assert.deepEqual(result, { status: "waiting", reasons: ["workflow ci がまだ始まっていない"] });
-    assert.ok(
-      !fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
-    );
+    expect(result).toEqual({ status: "waiting", reasons: ["workflow ci がまだ始まっていない"] });
+    expect(
+      fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
+    ).toBe(false);
   });
 
   it("検査と workflow の実行が 0 件で、workflow がなければそのままマージを頼む", async () => {
@@ -507,7 +506,7 @@ describe("必須の検査が決まっていないリポジトリ", () => {
       ...without_required([], [], [{ context: "organizer-bot/conventions", state: "success" }]),
       [`GET ${repo}/contents/.github/workflows?ref=head-sha`]: { status: 404, body: {} },
     });
-    assert.deepEqual(await mergePullRequest(fake.request, target), {
+    expect(await mergePullRequest(fake.request, target)).toEqual({
       status: "pending",
       uuid: "merge-uuid",
     });
@@ -532,7 +531,7 @@ describe("必須の検査が決まっていないリポジトリ", () => {
         body: "name: conventions\non:\n  workflow_call:\n",
       },
     });
-    assert.deepEqual(await mergePullRequest(fake.request, target), {
+    expect(await mergePullRequest(fake.request, target)).toEqual({
       status: "pending",
       uuid: "merge-uuid",
     });
@@ -558,7 +557,7 @@ describe("必須の検査が決まっていないリポジトリ", () => {
         body: [{ filename: "apps/bot/index.ts" }],
       },
     });
-    assert.deepEqual(await mergePullRequest(matched.request, target), {
+    expect(await mergePullRequest(matched.request, target)).toEqual({
       status: "waiting",
       reasons: ["workflow app-ci がまだ始まっていない"],
     });
@@ -570,7 +569,7 @@ describe("必須の検査が決まっていないリポジトリ", () => {
         body: [{ filename: "docs/naming.md" }],
       },
     });
-    assert.deepEqual(await mergePullRequest(unmatched.request, target), {
+    expect(await mergePullRequest(unmatched.request, target)).toEqual({
       status: "pending",
       uuid: "merge-uuid",
     });
@@ -588,7 +587,7 @@ describe("必須の検査が決まっていないリポジトリ", () => {
         body: "name: release\non:\n  pull_request:\n    branches:\n      - release/*\n",
       },
     });
-    assert.deepEqual(await mergePullRequest(fake.request, target), {
+    expect(await mergePullRequest(fake.request, target)).toEqual({
       status: "pending",
       uuid: "merge-uuid",
     });
@@ -601,7 +600,7 @@ describe("waitForMerge", () => {
 
   it("マージされたら、マージのコミットを返す", async () => {
     const fake = createFakeGitHub();
-    assert.deepEqual(await waitForMerge(fake.request, pull_request, "merge-uuid", 3, no_wait), {
+    expect(await waitForMerge(fake.request, pull_request, "merge-uuid", 3, no_wait)).toEqual({
       status: "merged",
       sha: "merge-sha",
     });
@@ -614,7 +613,7 @@ describe("waitForMerge", () => {
         body: { status: "failed", details: { message: "Head branch was modified" } },
       },
     });
-    assert.deepEqual(await waitForMerge(fake.request, pull_request, "merge-uuid", 3, no_wait), {
+    expect(await waitForMerge(fake.request, pull_request, "merge-uuid", 3, no_wait)).toEqual({
       status: "failed",
       message: "Head branch was modified",
     });
@@ -627,11 +626,10 @@ describe("waitForMerge", () => {
         body: { status: "pending", details: { uuid: "merge-uuid" } },
       },
     });
-    assert.deepEqual(await waitForMerge(fake.request, pull_request, "merge-uuid", 3, no_wait), {
+    expect(await waitForMerge(fake.request, pull_request, "merge-uuid", 3, no_wait)).toEqual({
       status: "pending",
     });
-    assert.equal(
-      fake.calls.filter((call) => call.path.endsWith("/merge-async/merge-uuid")).length,
+    expect(fake.calls.filter((call) => call.path.endsWith("/merge-async/merge-uuid")).length).toBe(
       3,
     );
   });
@@ -658,15 +656,15 @@ describe("isMergedWithLabel", () => {
   });
 
   it("merge ラベルの付いた PR がマージされたイベントを扱う", () => {
-    assert.equal(isMergedWithLabel("pull_request", event({})), true);
+    expect(isMergedWithLabel("pull_request", event({}))).toBe(true);
   });
 
   it("マージされずに閉じた PR は扱わない", () => {
-    assert.equal(isMergedWithLabel("pull_request", event({ merged: false })), false);
+    expect(isMergedWithLabel("pull_request", event({ merged: false }))).toBe(false);
   });
 
   it("merge ラベルのない PR は扱わない", () => {
-    assert.equal(isMergedWithLabel("pull_request", event({}, [])), false);
+    expect(isMergedWithLabel("pull_request", event({}, []))).toBe(false);
   });
 });
 
@@ -678,11 +676,11 @@ describe("reportRefusal", () => {
       (call) => call.method === "POST" && call.path.endsWith("/comments"),
     );
     const body = (comment?.body as { body: string }).body;
-    assert.ok(body.startsWith("✳︎ example-bot\n\n"));
-    assert.ok(body.includes("- PR が Draft のまま"));
-    assert.ok(
+    expect(body.startsWith("✳︎ example-bot\n\n")).toBe(true);
+    expect(body).toContain("- PR が Draft のまま");
+    expect(
       fake.calls.some((call) => call.method === "DELETE" && call.path.endsWith("/labels/merge")),
-    );
+    ).toBe(true);
   });
 
   const comments = {
@@ -716,16 +714,16 @@ describe("reportRefusal", () => {
     const deleted = fake.calls
       .filter((call) => call.method === "DELETE" && call.path.includes("/issues/comments/"))
       .map((call) => call.path);
-    assert.deepEqual(deleted, [`${repo}/issues/comments/1`, `${repo}/issues/comments/2`]);
+    expect(deleted).toEqual([`${repo}/issues/comments/1`, `${repo}/issues/comments/2`]);
     const deleted_at = fake.calls.findIndex(
       (call) => call.method === "DELETE" && call.path.includes("/issues/comments/"),
     );
     const posted_at = fake.calls.findIndex(
       (call) => call.method === "POST" && call.path.endsWith("/comments"),
     );
-    assert.ok(deleted_at < posted_at);
+    expect(deleted_at).toBeLessThan(posted_at);
     const body = (fake.calls[posted_at]?.body as { body: string }).body;
-    assert.ok(body.includes("<!-- example-bot:merge-refusal -->"));
+    expect(body).toContain("<!-- example-bot:merge-refusal -->");
   });
 });
 
@@ -752,7 +750,7 @@ describe("deleteRefusals", () => {
     });
     await deleteRefusals(fake.request, target);
     const deleted = fake.calls.filter((call) => call.method === "DELETE").map((call) => call.path);
-    assert.deepEqual(deleted, [`${repo}/issues/comments/1`]);
+    expect(deleted).toEqual([`${repo}/issues/comments/1`]);
   });
 });
 
@@ -785,7 +783,7 @@ describe("承認の条件", () => {
       ...reviews([{ user: { login: "bob" }, state: "APPROVED", commit_id: "old-sha" }]),
     });
     const result = await mergePullRequest(fake.request, target);
-    assert.equal(result.status, "pending");
+    expect(result.status).toBe("pending");
   });
 
   it("承認がなければマージしない", async () => {
@@ -794,7 +792,7 @@ describe("承認の条件", () => {
       ...reviews([{ user: { login: "bob" }, state: "COMMENTED", commit_id: "head-sha" }]),
     });
     const result = await mergePullRequest(fake.request, target);
-    assert.deepEqual(result, { status: "refused", reasons: ["承認が 1 件要るが、0 件しかない"] });
+    expect(result).toEqual({ status: "refused", reasons: ["承認が 1 件要るが、0 件しかない"] });
   });
 
   it("PR を出した人の承認は数えない", async () => {
@@ -803,7 +801,7 @@ describe("承認の条件", () => {
       ...reviews([{ user: { login: "alice" }, state: "APPROVED", commit_id: "head-sha" }]),
     });
     const result = await mergePullRequest(fake.request, target);
-    assert.equal(result.status, "refused");
+    expect(result.status).toBe("refused");
   });
 
   it("承認のあとに変更要求を出した人の承認は数えない", async () => {
@@ -815,7 +813,7 @@ describe("承認の条件", () => {
       ]),
     });
     const result = await mergePullRequest(fake.request, target);
-    assert.equal(result.status, "refused");
+    expect(result.status).toBe("refused");
   });
 
   it("新しい push で古い承認を無効にするルールでは、古いコミットへの承認を数えない", async () => {
@@ -824,7 +822,7 @@ describe("承認の条件", () => {
       ...reviews([{ user: { login: "bob" }, state: "APPROVED", commit_id: "old-sha" }]),
     });
     const result = await mergePullRequest(fake.request, target);
-    assert.equal(result.status, "refused");
+    expect(result.status).toBe("refused");
   });
 });
 
@@ -848,8 +846,8 @@ describe("owner がラベルを付けた PR", () => {
   it("承認がなくてもマージする", async () => {
     const fake = createFakeGitHub(approval_rules);
     const result = await mergePullRequest(fake.request, { ...target, labeled_by: "alice" });
-    assert.equal(result.status, "pending");
-    assert.ok(!fake.calls.some((call) => call.path.includes("/reviews")));
+    expect(result.status).toBe("pending");
+    expect(fake.calls.some((call) => call.path.includes("/reviews"))).toBe(false);
   });
 
   it("owner でない人がラベルを付けたら承認を確かめる", async () => {
@@ -858,7 +856,7 @@ describe("owner がラベルを付けた PR", () => {
       [`GET ${repo}/pulls/7/reviews?per_page=100&page=1`]: { status: 200, body: [] },
     });
     const result = await mergePullRequest(fake.request, target);
-    assert.deepEqual(result, { status: "refused", reasons: ["承認が 1 件要るが、0 件しかない"] });
+    expect(result).toEqual({ status: "refused", reasons: ["承認が 1 件要るが、0 件しかない"] });
   });
 
   it("owner がラベルを付けても、必須の検査が失敗していればマージしない", async () => {
@@ -874,7 +872,7 @@ describe("owner がラベルを付けた PR", () => {
       },
     });
     const result = await mergePullRequest(fake.request, { ...target, labeled_by: "alice" });
-    assert.equal(result.status, "refused");
+    expect(result.status).toBe("refused");
   });
 
   it("ラベルを付けた人がわからないときは owner 扱いせず承認を確かめる", async () => {
@@ -887,8 +885,8 @@ describe("owner がラベルを付けた PR", () => {
       repository: target.repository,
       number: target.number,
     });
-    assert.deepEqual(result, { status: "refused", reasons: ["承認が 1 件要るが、0 件しかない"] });
-    assert.ok(!fake.calls.some((call) => call.path.includes("/memberships/")));
+    expect(result).toEqual({ status: "refused", reasons: ["承認が 1 件要るが、0 件しかない"] });
+    expect(fake.calls.some((call) => call.path.includes("/memberships/"))).toBe(false);
   });
 });
 
@@ -907,7 +905,7 @@ describe("readMergeLabelActor", () => {
         ],
       },
     });
-    assert.equal(await readMergeLabelActor(fake.request, pull_request), "bob");
+    expect(await readMergeLabelActor(fake.request, pull_request)).toBe("bob");
   });
 
   it("merge ラベルが外れたあとの履歴しかないか actor が空なら undefined を返す", async () => {
@@ -920,7 +918,7 @@ describe("readMergeLabelActor", () => {
         ],
       },
     });
-    assert.equal(await readMergeLabelActor(unlabeled.request, pull_request), undefined);
+    expect(await readMergeLabelActor(unlabeled.request, pull_request)).toBeUndefined();
 
     const missing_actor = createFakeGitHub({
       [`GET ${repo}/issues/7/events?per_page=100&page=1`]: {
@@ -928,7 +926,7 @@ describe("readMergeLabelActor", () => {
         body: [{ event: "labeled", actor: null, label: { name: "merge" } }],
       },
     });
-    assert.equal(await readMergeLabelActor(missing_actor.request, pull_request), undefined);
+    expect(await readMergeLabelActor(missing_actor.request, pull_request)).toBeUndefined();
   });
 });
 
@@ -989,15 +987,15 @@ describe("handleEvent のマージ待機と check_suite", () => {
       },
     });
     await handleEvent(fake.request, "pull_request", labeled_event());
-    assert.ok(
-      !fake.calls.some((call) => call.method === "POST" && call.path.endsWith("/comments")),
-    );
-    assert.ok(
-      !fake.calls.some((call) => call.method === "DELETE" && call.path.endsWith("/labels/merge")),
-    );
-    assert.ok(
-      !fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
-    );
+    expect(
+      fake.calls.some((call) => call.method === "POST" && call.path.endsWith("/comments")),
+    ).toBe(false);
+    expect(
+      fake.calls.some((call) => call.method === "DELETE" && call.path.endsWith("/labels/merge")),
+    ).toBe(false);
+    expect(
+      fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
+    ).toBe(false);
   });
 
   it("merge ラベル付与時に検査失敗などの拒否理由があればコメントしてラベルを外す", async () => {
@@ -1012,10 +1010,12 @@ describe("handleEvent のマージ待機と check_suite", () => {
       },
     });
     await handleEvent(fake.request, "pull_request", labeled_event());
-    assert.ok(fake.calls.some((call) => call.method === "POST" && call.path.endsWith("/comments")));
-    assert.ok(
+    expect(
+      fake.calls.some((call) => call.method === "POST" && call.path.endsWith("/comments")),
+    ).toBe(true);
+    expect(
       fake.calls.some((call) => call.method === "DELETE" && call.path.endsWith("/labels/merge")),
-    );
+    ).toBe(true);
   });
 
   it("check_suite の completed を受けたとき、merge ラベル付き PR の全条件を満たせばマージして片付ける", async () => {
@@ -1027,15 +1027,15 @@ describe("handleEvent のマージ待機と check_suite", () => {
       },
     });
     await handleEvent(fake.request, "check_suite", check_suite_event());
-    assert.ok(
+    expect(
       fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
-    );
-    assert.ok(
+    ).toBe(true);
+    expect(
       fake.calls.some((call) => call.method === "DELETE" && call.path.endsWith("/labels/merge")),
-    );
-    assert.ok(
-      !fake.calls.some((call) => call.method === "POST" && call.path.endsWith("/comments")),
-    );
+    ).toBe(true);
+    expect(
+      fake.calls.some((call) => call.method === "POST" && call.path.endsWith("/comments")),
+    ).toBe(false);
   });
 
   it("check_suite.pull_requests が空でも commits/<sha>/pulls から対象 PR を探してマージする", async () => {
@@ -1055,9 +1055,9 @@ describe("handleEvent のマージ待機と check_suite", () => {
       "check_suite",
       check_suite_event({ check_suite: { head_sha: "head-sha", pull_requests: [] } }),
     );
-    assert.ok(
+    expect(
       fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
-    );
+    ).toBe(true);
   });
 
   it("check_suite の completed を受けたとき、検査が失敗していればコメントしてラベルを外す", async () => {
@@ -1077,13 +1077,15 @@ describe("handleEvent のマージ待機と check_suite", () => {
       },
     });
     await handleEvent(fake.request, "check_suite", check_suite_event());
-    assert.ok(fake.calls.some((call) => call.method === "POST" && call.path.endsWith("/comments")));
-    assert.ok(
+    expect(
+      fake.calls.some((call) => call.method === "POST" && call.path.endsWith("/comments")),
+    ).toBe(true);
+    expect(
       fake.calls.some((call) => call.method === "DELETE" && call.path.endsWith("/labels/merge")),
-    );
-    assert.ok(
-      !fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
-    );
+    ).toBe(true);
+    expect(
+      fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
+    ).toBe(false);
   });
 
   it("check_suite の completed でも別の必須検査が実行中ならコメントせずラベルを残す", async () => {
@@ -1118,15 +1120,15 @@ describe("handleEvent のマージ待機と check_suite", () => {
       },
     });
     await handleEvent(fake.request, "check_suite", check_suite_event());
-    assert.ok(
-      !fake.calls.some((call) => call.method === "POST" && call.path.endsWith("/comments")),
-    );
-    assert.ok(
-      !fake.calls.some((call) => call.method === "DELETE" && call.path.endsWith("/labels/merge")),
-    );
-    assert.ok(
-      !fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
-    );
+    expect(
+      fake.calls.some((call) => call.method === "POST" && call.path.endsWith("/comments")),
+    ).toBe(false);
+    expect(
+      fake.calls.some((call) => call.method === "DELETE" && call.path.endsWith("/labels/merge")),
+    ).toBe(false);
+    expect(
+      fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
+    ).toBe(false);
   });
 
   it("check_suite の owner 判定は sender ではなく merge ラベルを付けた人を使う", async () => {
@@ -1162,11 +1164,11 @@ describe("handleEvent のマージ待機と check_suite", () => {
       "check_suite",
       check_suite_event({ sender: { login: "bob" } }),
     );
-    assert.ok(
+    expect(
       owner_labeled.calls.some(
         (call) => call.method === "PUT" && call.path.endsWith("/merge-async"),
       ),
-    );
+    ).toBe(true);
 
     const member_labeled = createFakeGitHub({
       ...approval_rules,
@@ -1181,27 +1183,27 @@ describe("handleEvent のマージ待機と check_suite", () => {
       "check_suite",
       check_suite_event({ sender: { login: "alice" } }),
     );
-    assert.ok(
-      !member_labeled.calls.some(
+    expect(
+      member_labeled.calls.some(
         (call) => call.method === "PUT" && call.path.endsWith("/merge-async"),
       ),
-    );
-    assert.ok(
+    ).toBe(false);
+    expect(
       member_labeled.calls.some(
         (call) => call.method === "POST" && call.path.endsWith("/comments"),
       ),
-    );
-    assert.ok(
+    ).toBe(true);
+    expect(
       member_labeled.calls.some(
         (call) => call.method === "DELETE" && call.path.endsWith("/labels/merge"),
       ),
-    );
+    ).toBe(true);
   });
 
   it("check_suite の completed 以外や、対象外の PR は処理しない", async () => {
     const requested = createFakeGitHub();
     await handleEvent(requested.request, "check_suite", check_suite_event({ action: "requested" }));
-    assert.equal(requested.calls.length, 0);
+    expect(requested.calls.length).toBe(0);
 
     const targets_fake = createFakeGitHub({
       [`GET ${repo}/commits/head-sha/pulls?per_page=100&page=1`]: {
@@ -1244,6 +1246,6 @@ describe("handleEvent のマージ待機と check_suite", () => {
       targets_fake.request,
       check_suite_event({ check_suite: { head_sha: "head-sha", pull_requests: [] } }),
     );
-    assert.deepEqual(targets, [{ owner: "example-org", repository: "app", number: 5 }]);
+    expect(targets).toEqual([{ owner: "example-org", repository: "app", number: 5 }]);
   });
 });

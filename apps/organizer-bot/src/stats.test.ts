@@ -1,5 +1,4 @@
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, expect, it } from "vite-plus/test";
 
 import type { GitHubRequest, GitHubResponse } from "./github.ts";
 import { collectStats, firstWeek } from "./stats-collect.ts";
@@ -78,7 +77,7 @@ const createFakeGraphQL = (
 
 describe("collectStats", () => {
   it("週を日曜で区切り、今週を含めて 52 週を見る", () => {
-    assert.equal(firstWeek(now).toISOString(), "2025-10-12T00:00:00.000Z");
+    expect(firstWeek(now).toISOString()).toBe("2025-10-12T00:00:00.000Z");
   });
 
   it("外すリポジトリと fork と archive 済みを、それぞれの決まりで数える", async () => {
@@ -104,33 +103,27 @@ describe("collectStats", () => {
     );
     const stats = await collectStats(fake.request, "example-org", now);
 
-    assert.deepEqual(stats.repositories, { public: 1, private: 2, archived: 1 });
-    assert.ok(
-      !fake.calls.some(
+    expect(stats.repositories).toEqual({ public: 1, private: 2, archived: 1 });
+    expect(
+      fake.calls.some(
         (call) =>
           (call.body as { variables: { id?: string } }).variables.id === "id-excluded-repository",
       ),
-    );
-    assert.ok(
-      !fake.calls.some(
+    ).toBe(false);
+    expect(
+      fake.calls.some(
         (call) => (call.body as { variables: { id?: string } }).variables.id === "id-forked",
       ),
-    );
+    ).toBe(false);
 
-    assert.equal(
-      stats.weekly_commits.reduce((sum, week) => sum + week.count, 0),
-      4,
-    );
+    expect(stats.weekly_commits.reduce((sum, week) => sum + week.count, 0)).toBe(4);
 
-    assert.equal(stats.weekly_commits[0]!.count, 1);
-    assert.equal(stats.weekly_commits[51]!.count, 2);
-    assert.deepEqual(
-      stats.languages.map((language) => [language.name, language.bytes]),
-      [
-        ["TypeScript", 400],
-        ["Swift", 100],
-      ],
-    );
+    expect(stats.weekly_commits[0]!.count).toBe(1);
+    expect(stats.weekly_commits[51]!.count).toBe(2);
+    expect(stats.languages.map((language) => [language.name, language.bytes])).toEqual([
+      ["TypeScript", 400],
+      ["Swift", 100],
+    ]);
   });
 });
 
@@ -152,21 +145,21 @@ const sample: Stats = {
 describe("renderStats", () => {
   it("広い画面用とスマートフォン用を、明るい表示用と暗い表示用で作る", () => {
     const files = renderStats(sample);
-    assert.deepEqual(Object.keys(files).sort(), [
+    expect(Object.keys(files).sort()).toEqual([
       "stats-narrow-dark.svg",
       "stats-narrow-light.svg",
       "stats-wide-dark.svg",
       "stats-wide-light.svg",
     ]);
     for (const svg of Object.values(files)) {
-      assert.ok(svg.startsWith("<svg "));
-      assert.ok(svg.includes(">41<"));
-      assert.ok(svg.includes("C++"));
+      expect(svg.startsWith("<svg ")).toBe(true);
+      expect(svg).toContain(">41<");
+      expect(svg).toContain("C++");
     }
   });
 
   it("同じ統計からは同じ SVG を作る", () => {
-    assert.deepEqual(renderStats(sample), renderStats(sample));
+    expect(renderStats(sample)).toEqual(renderStats(sample));
   });
 });
 
@@ -212,15 +205,17 @@ describe("publishFiles", () => {
   };
 
   it("git と同じ方法で blob の sha を出す", async () => {
-    assert.equal(await blobSha("hello svg\n"), "65c18643f34c1f1d728f3155a4873c1a8157b33a");
+    expect(await blobSha("hello svg\n")).toBe("65c18643f34c1f1d728f3155a4873c1a8157b33a");
   });
 
   it("中身が同じならコミットしない", async () => {
     const fake = await createFakeGitHub({ "images/a.svg": "<svg/>" });
-    assert.deepEqual(await publishFiles(fake.request, target, { "a.svg": "<svg/>" }), {
+    expect(await publishFiles(fake.request, target, { "a.svg": "<svg/>" })).toEqual({
       status: "unchanged",
     });
-    assert.ok(!fake.calls.some((call) => call.method === "POST" || call.method === "PATCH"));
+    expect(fake.calls.some((call) => call.method === "POST" || call.method === "PATCH")).toBe(
+      false,
+    );
   });
 
   it("変わったファイルだけを書き、早送りでブランチを進める", async () => {
@@ -229,19 +224,18 @@ describe("publishFiles", () => {
       "a.svg": "<svg/>",
       "b.svg": "<svg>new</svg>",
     });
-    assert.deepEqual(result, { status: "committed", sha: "new-commit", changed: ["images/b.svg"] });
+    expect(result).toEqual({ status: "committed", sha: "new-commit", changed: ["images/b.svg"] });
     const tree = fake.calls.find(
       (call) => call.method === "POST" && call.path.endsWith("/git/trees"),
     );
-    assert.deepEqual(
-      (tree?.body as { tree: { path: string }[] }).tree.map((entry) => entry.path),
-      ["images/b.svg"],
-    );
+    expect((tree?.body as { tree: { path: string }[] }).tree.map((entry) => entry.path)).toEqual([
+      "images/b.svg",
+    ]);
     const commit = fake.calls.find(
       (call) => call.method === "POST" && call.path.endsWith("/git/commits"),
     );
-    assert.equal((commit?.body as { message: string }).message, stats_message);
-    assert.deepEqual(fake.calls.at(-1), {
+    expect((commit?.body as { message: string }).message).toBe(stats_message);
+    expect(fake.calls.at(-1)).toEqual({
       method: "PATCH",
       path: "/repos/example-org/.github/git/refs/heads/main",
       body: { sha: "new-commit", force: false },
