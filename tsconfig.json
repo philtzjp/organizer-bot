@@ -1,0 +1,7 @@
+{
+  "extends": "@startingpoint/config/tsconfig",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM"]
+  },
+  "include": ["*.ts", "apps/*/src/**/*.ts", "packages/*/src/**/*.ts", "packages/*/build.ts"]
+}

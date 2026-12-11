@@ -5,7 +5,9 @@ skills-lock.json
 
 # 依存とビルドの出力
 node_modules/
-.turbo/
+dist/
+coverage/
+*.tgz
 *.log
 .wrangler/
 .dev.vars*
