@@ -22,17 +22,19 @@ GitHub の組織の運用を手伝う GitHub App の bot です。Philtz の組�
 
 ## マージの流れ
 
-1. webhook の署名を確かめ、PR に `merge` ラベルが付いたイベントだけを受ける
-2. PR が開いていて Draft でないこと、タイトルと本文が規約に合っていること、同じリポジトリのブランチであること、PR の head がブランチの先頭と同じこと、デフォルトブランチに追いついていること、必須の検査が通っていること、ruleset が求める数の承認があることを確かめる。必須の検査が決まっていないリポジトリでは、PR の head に付いた検査、workflow の実行、commit status の全部が終わって通っていることを確かめる。bot は ruleset の例外としてマージするので、承認の条件も bot が確かめる。ラベルを付けた人が組織の owner なら、承認の条件は確かめない
+1. webhook の署名を確かめ、PR に `merge` ラベルが付いたイベントと `check_suite` の `completed` イベントを受ける
+2. PR が開いていて Draft でないこと、タイトルと本文が規約に合っていること、同じリポジトリのブランチであること、PR の head がブランチの先頭と同じこと、デフォルトブランチに追いついていること、必須の検査が通っていること、ruleset が求める数の承認があることを確かめる。必須の検査が決まっていないリポジトリでは、PR の head に付いた検査、workflow の実行、commit status の全部が終わって通っていることを確かめる。検査と workflow の実行がまだ 0 件のときは、PR の head にある `.github/workflows` を確認し、その PR で動く予定の workflow があれば開始を待つ。bot は ruleset の例外としてマージするので、承認の条件も bot が確かめる。ラベルを付けた人が組織の owner なら、承認の条件は確かめない。`check_suite` の `completed` から再判定するときは、`merge` ラベルが付いたままの開いている PR を対象にし、その PR に `merge` ラベルを最後に付けた人で owner かどうかを判定する
 3. 変更したファイルと、そのリポジトリの `.github/conventions.yml` から scope を決める。ファイルがなければ組織の `.github` の `conventions.yml` を使う
 4. GitHub の Async Merge API で、squash のマージを頼む。件名は `merge(scope): 説明`、本文は空にする。PR の head の sha を渡すので、頼んだあとに push されたら GitHub が取り消す。author は PR を出した人、committer は GitHub になり、GitHub の鍵で署名される。PR のブランチは書き換えないので、途中のコミットは PR に残る
 5. GitHub がマージを終えるのを少し待つ。終われば `merge` ラベルと、前に断ったコメントを消す。待ちきれなければ、PR がマージされたイベントを受けて同じように片付ける
 
-2 で条件を満たさないとき、GitHub がマージを受け付けなかったとき、途中で失敗したときは、理由を PR にコメントしてラベルを外します。
+2 で検査が実行中または開始待ちであることだけが理由のときは、コメントせず `merge` ラベルを残したまま待ちます。検査が終わって `check_suite` の `completed` を受けたときに、マージ判定をもう一度行います。
+
+2 で規約違反、承認不足、ブランチ遅れ、検査の失敗など実行中以外の理由があるとき、GitHub がマージを受け付けなかったとき、途中で失敗したときは、理由を PR にコメントしてラベルを外します。
 
 ### ラベルを付けても何も起きないとき
 
-ラベルが付いたまま、1 分たってもマージもコメントもされないときは、GitHub から Worker への配信が失敗しています。GitHub は失敗した配信を自動では再送しません。ラベルを外して付け直すと、もう一度配信されます。
+検査が実行中または開始待ちの間は、`merge` ラベルが付いたまま完了を待ちます。すべての検査が終わっているのに 1 分たってもマージもコメントもされないときは、GitHub から Worker への配信が失敗しています。GitHub は失敗した配信を自動では再送しません。ラベルを外して付け直すと、もう一度配信されます。
 
 配信の結果は、GitHub App の設定の画面の Advanced で見られます。そこから同じ配信を再送することもできます。
 
@@ -71,7 +73,7 @@ App の設定の画面で、次のように変えます。
 | Repository の Checks | Read-only |
 | Repository の Commit statuses | Read and write |
 | Repository の Issues | Read and write |
-| Subscribe to events | Pull request、Issues、Issue comment |
+| Subscribe to events | Pull request、Issues、Issue comment、Check suite |
 
 ### 2. 秘密鍵を PKCS#8 に変える
 

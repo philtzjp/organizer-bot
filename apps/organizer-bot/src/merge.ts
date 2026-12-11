@@ -1,4 +1,5 @@
 import { allowedScope } from "@philtz/conventions/rules"
+import { parse } from "yaml"
 import { findViolations } from "./check.ts"
 import { readConventions } from "./conventions.ts"
 import { botCommitter, botSignature, expectOk, readAll, type GitHubRequest } from "./github.ts"
@@ -14,14 +15,16 @@ export type PullRequestTarget = {
 }
 
 export type MergeRequest = PullRequestTarget & {
-    // merge ラベルを付けた人
-    labeled_by: string
+    // merge ラベルを付けた人。check_suite などから特定できないときは undefined にし、owner 扱いしない
+    labeled_by?: string | undefined
 }
 
-// requested は、GitHub にマージを頼んだこと。merged ならマージ済み、pending なら GitHub が後でマージする
+// requested は、GitHub にマージを頼んだこと。merged ならマージ済み、pending なら GitHub が後でマージする。
+// waiting は、検査の完了待ちだけが理由のとき。ラベルを外さずコメントもせずに待つ
 export type MergeResult =
     | { status: "merged", sha: string }
     | { status: "pending", uuid: string }
+    | { status: "waiting", reasons: string[] }
     | { status: "refused", reasons: string[] }
 
 // 頼んだマージの結果。pending のままなら、PR がマージされたイベントで片付ける
@@ -71,6 +74,157 @@ const readRequiredChecks = async (request: GitHubRequest, full_name: string, bra
 }
 
 type WorkflowRun = { id: number, name: string, status: string, conclusion: string | null }
+type CheckOutcome = { refused: string[], waiting: string[] }
+type ContentsEntry = { name: string, path: string, type: string }
+
+const active_pr_types = new Set(["opened", "synchronize", "reopened", "labeled"])
+
+const asStringList = (value: unknown): string[] | undefined => {
+    if (typeof value === "string") {
+        return [value]
+    }
+    if (Array.isArray(value)) {
+        return value.filter((item): item is string => typeof item === "string")
+    }
+    return undefined
+}
+
+const globToRegExp = (pattern: string): RegExp => {
+    let source = "^"
+    for (let index = 0; index < pattern.length;) {
+        if (pattern.startsWith("**/", index)) {
+            source += "(?:.*/)?"
+            index += 3
+        } else if (pattern.startsWith("**", index)) {
+            source += ".*"
+            index += 2
+        } else if (pattern[index] === "*") {
+            source += "[^/]*"
+            index += 1
+        } else if (pattern[index] === "?") {
+            source += "[^/]"
+            index += 1
+        } else {
+            source += pattern[index]!.replace(/[.+^${}()|[\]\\]/g, "\\$&")
+            index += 1
+        }
+    }
+    return new RegExp(`${source}$`)
+}
+
+const matchesPatterns = (patterns: string[], value: string): boolean => {
+    let matched = false
+    for (const pattern of patterns) {
+        if (pattern.startsWith("!")) {
+            if (globToRegExp(pattern.slice(1)).test(value)) {
+                matched = false
+            }
+        } else if (globToRegExp(pattern).test(value)) {
+            matched = true
+        }
+    }
+    return matched
+}
+
+// PR に対して実行される予定の workflow かどうかを YAML の on 定義から判定する
+const workflowTriggersOnPullRequest = async (
+    raw: string,
+    base_ref: string,
+    readChangedPaths: () => Promise<string[]>,
+): Promise<{ triggers: boolean, name?: string | undefined }> => {
+    let parsed: unknown
+    try {
+        parsed = parse(raw)
+    } catch {
+        return { triggers: false }
+    }
+    if (parsed === null || typeof parsed !== "object") {
+        return { triggers: false }
+    }
+    const document = parsed as { name?: unknown, on?: unknown }
+    const name = typeof document.name === "string" && document.name.trim() !== "" ? document.name.trim() : undefined
+    const on = document.on
+    if (typeof on === "string") {
+        return { triggers: on === "pull_request" || on === "pull_request_target", name }
+    }
+    if (Array.isArray(on)) {
+        return { triggers: on.includes("pull_request") || on.includes("pull_request_target"), name }
+    }
+    if (on === null || typeof on !== "object") {
+        return { triggers: false }
+    }
+    const triggers = on as Record<string, unknown>
+    for (const key of ["pull_request", "pull_request_target"]) {
+        if (!(key in triggers)) {
+            continue
+        }
+        const setting = triggers[key]
+        if (setting === null || setting === undefined) {
+            return { triggers: true, name }
+        }
+        if (typeof setting !== "object") {
+            continue
+        }
+        const record = setting as Record<string, unknown>
+        const types = asStringList(record.types)
+        if (types !== undefined && !types.some((type) => active_pr_types.has(type))) {
+            continue
+        }
+        const branches = asStringList(record.branches)
+        if (branches !== undefined && branches.length > 0 && !matchesPatterns(branches, base_ref)) {
+            continue
+        }
+        const branches_ignore = asStringList(record["branches-ignore"])
+        if (branches_ignore !== undefined && branches_ignore.length > 0 && matchesPatterns(branches_ignore, base_ref)) {
+            continue
+        }
+        const paths = asStringList(record.paths)
+        const paths_ignore = asStringList(record["paths-ignore"])
+        if ((paths !== undefined && paths.length > 0) || (paths_ignore !== undefined && paths_ignore.length > 0)) {
+            const changed = await readChangedPaths()
+            if (paths !== undefined && paths.length > 0 && !changed.some((path) => matchesPatterns(paths, path))) {
+                continue
+            }
+            if (paths_ignore !== undefined && paths_ignore.length > 0 && !changed.some((path) => !matchesPatterns(paths_ignore, path))) {
+                continue
+            }
+        }
+        return { triggers: true, name }
+    }
+    return { triggers: false }
+}
+
+// 必須の検査が未設定かつ check_runs / workflow_runs がまだ 0 件のときに、PR で動く予定の workflow がないかを調べる
+const findExpectedWorkflows = async (
+    request: GitHubRequest,
+    full_name: string,
+    base_ref: string,
+    sha: string,
+    readChangedPaths: () => Promise<string[]>,
+): Promise<string[]> => {
+    const listing = await request("GET", `/repos/${full_name}/contents/.github/workflows?ref=${encodeURIComponent(sha)}`)
+    if (listing.status === 404 || !Array.isArray(listing.body)) {
+        return []
+    }
+    if (listing.status < 200 || listing.status >= 300) {
+        expectOk(listing, ".github/workflows を読む")
+    }
+    const entries = (listing.body as ContentsEntry[]).filter((entry) => entry.type === "file" && /\.(ya?ml)$/i.test(entry.name))
+    const expected: string[] = []
+    const raw = "application/vnd.github.raw+json"
+    for (const entry of entries) {
+        const path = entry.path.split("/").map(encodeURIComponent).join("/")
+        const file = await request("GET", `/repos/${full_name}/contents/${path}?ref=${encodeURIComponent(sha)}`, undefined, raw)
+        if (file.status !== 200 || typeof file.body !== "string") {
+            continue
+        }
+        const result = await workflowTriggersOnPullRequest(file.body, base_ref, readChangedPaths)
+        if (result.triggers) {
+            expected.push(result.name ?? entry.name)
+        }
+    }
+    return expected
+}
 
 // 名前ごとに、id のいちばん大きいもの、つまりいちばん新しいものを残す
 export const latestByName = <T extends { id?: number, name: string }>(items: T[]): T[] => {
@@ -86,44 +240,66 @@ export const latestByName = <T extends { id?: number, name: string }>(items: T[]
 
 // 必須の検査が決まっていないリポジトリでは、PR の head に付いたものを全部待つ。
 // 検査、GitHub Actions の workflow の実行、commit status のどれかが終わっていないか失敗していれば、マージしない。
-// push の直後で workflow の実行がまだ作られていないときは見逃すが、作られたものは必ず待つ
-const checkAllChecks = async (request: GitHubRequest, full_name: string, sha: string, check_runs: CheckRun[], statuses: CommitStatus[]): Promise<string[]> => {
+// check_runs と workflow_runs がまだ 0 件のときは、PR で動く予定の workflow が .github/workflows にあれば開始を待つ
+const checkAllChecks = async (
+    request: GitHubRequest,
+    full_name: string,
+    branch: string,
+    sha: string,
+    check_runs: CheckRun[],
+    statuses: CommitStatus[],
+    readChangedPaths: () => Promise<string[]>,
+): Promise<CheckOutcome> => {
     const workflow_runs = (expectOk(await request("GET", `/repos/${full_name}/actions/runs?head_sha=${sha}&per_page=100`), "workflow の実行を読む") as { workflow_runs: WorkflowRun[] }).workflow_runs
-    const reasons: string[] = []
+    const refused: string[] = []
+    const waiting: string[] = []
     // 同じ名前のものは、いちばん新しいものだけを見る。workflow の concurrency で取り消された前の実行を、失敗に数えない
     for (const run of latestByName(check_runs)) {
         if (run.status !== "completed") {
-            reasons.push(`検査 ${run.name} がまだ終わっていない`)
+            waiting.push(`検査 ${run.name} がまだ終わっていない`)
         } else if (!passing_conclusions.has(run.conclusion ?? "")) {
-            reasons.push(`検査 ${run.name} が失敗している`)
+            refused.push(`検査 ${run.name} が失敗している`)
         }
     }
     for (const run of latestByName(workflow_runs)) {
         if (run.status !== "completed") {
-            reasons.push(`workflow ${run.name} がまだ終わっていない`)
+            waiting.push(`workflow ${run.name} がまだ終わっていない`)
         } else if (!passing_conclusions.has(run.conclusion ?? "")) {
-            reasons.push(`workflow ${run.name} が失敗している`)
+            refused.push(`workflow ${run.name} が失敗している`)
         }
     }
     for (const status of statuses) {
         if (status.state === "pending") {
-            reasons.push(`検査 ${status.context} がまだ終わっていない`)
+            waiting.push(`検査 ${status.context} がまだ終わっていない`)
         } else if (status.state !== "success") {
-            reasons.push(`検査 ${status.context} が失敗している`)
+            refused.push(`検査 ${status.context} が失敗している`)
         }
     }
-    // 同じ名前の検査と workflow は、理由を 1 つにまとめる
-    return [...new Set(reasons)]
+    if (check_runs.length === 0 && workflow_runs.length === 0 && refused.length === 0 && waiting.length === 0) {
+        const expected = await findExpectedWorkflows(request, full_name, branch, sha, readChangedPaths)
+        for (const workflow of expected) {
+            waiting.push(`workflow ${workflow} がまだ始まっていない`)
+        }
+    }
+    return { refused: [...new Set(refused)], waiting: [...new Set(waiting)] }
 }
 
-const checkRequiredChecks = async (request: GitHubRequest, full_name: string, branch: string, sha: string, rules: BranchRule[]): Promise<string[]> => {
+const checkRequiredChecks = async (
+    request: GitHubRequest,
+    full_name: string,
+    branch: string,
+    sha: string,
+    rules: BranchRule[],
+    readChangedPaths: () => Promise<string[]>,
+): Promise<CheckOutcome> => {
     const required = await readRequiredChecks(request, full_name, branch, rules)
     const check_runs = await readAll<CheckRun>(request, `/repos/${full_name}/commits/${sha}/check-runs`, (body) => (body as { check_runs: CheckRun[] }).check_runs)
     const statuses = (expectOk(await request("GET", `/repos/${full_name}/commits/${sha}/status`), "commit status を読む") as { statuses: CommitStatus[] }).statuses
     if (required.length === 0) {
-        return checkAllChecks(request, full_name, sha, check_runs, statuses)
+        return checkAllChecks(request, full_name, branch, sha, check_runs, statuses, readChangedPaths)
     }
-    const reasons: string[] = []
+    const refused: string[] = []
+    const waiting: string[] = []
     for (const check of required) {
         const runs = check_runs.filter((run) => run.name === check.context && (check.integration_id === undefined || run.app?.id === check.integration_id))
         const status = statuses.find((candidate) => candidate.context === check.context)
@@ -131,12 +307,12 @@ const checkRequiredChecks = async (request: GitHubRequest, full_name: string, br
             continue
         }
         if (runs.some((run) => run.status !== "completed") || status?.state === "pending" || (runs.length === 0 && status === undefined)) {
-            reasons.push(`必須の検査 ${check.context} がまだ終わっていない`)
+            waiting.push(`必須の検査 ${check.context} がまだ終わっていない`)
         } else {
-            reasons.push(`必須の検査 ${check.context} が失敗している`)
+            refused.push(`必須の検査 ${check.context} が失敗している`)
         }
     }
-    return reasons
+    return { refused, waiting }
 }
 
 // bot は ruleset を bypass してデフォルトブランチを進めるので、承認の条件も bot が確かめる
@@ -186,31 +362,65 @@ const isOrganizationOwner = async (request: GitHubRequest, organization: string,
     return membership.role === "admin" && membership.state === "active"
 }
 
+type IssueEvent = {
+    event: string
+    actor: { login: string } | null
+    label?: { name: string }
+}
+
+// PR に現在の merge ラベルを最後に付けた人の login を返す。特定できなければ undefined を返す
+export const readMergeLabelActor = async (request: GitHubRequest, target: PullRequestTarget): Promise<string | undefined> => {
+    const full_name = `${target.owner}/${target.repository}`
+    const events = await readAll<IssueEvent>(request, `/repos/${full_name}/issues/${target.number}/events`, (body) => body as IssueEvent[])
+    let labeled_by: string | undefined
+    for (const event of events) {
+        if (event.label?.name !== merge_label) {
+            continue
+        }
+        if (event.event === "labeled") {
+            labeled_by = event.actor?.login
+        } else if (event.event === "unlabeled") {
+            labeled_by = undefined
+        }
+    }
+    return labeled_by
+}
+
 export const mergePullRequest = async (request: GitHubRequest, target: MergeRequest): Promise<MergeResult> => {
     const full_name = `${target.owner}/${target.repository}`
     const pull_request = expectOk(await request("GET", `/repos/${full_name}/pulls/${target.number}`), "PR を読む") as PullRequest
 
-    const reasons: string[] = []
+    const refused: string[] = []
     if (pull_request.state !== "open") {
-        reasons.push("PR が開いていない")
+        refused.push("PR が開いていない")
     }
     if (pull_request.draft) {
-        reasons.push("PR が Draft のまま")
+        refused.push("PR が Draft のまま")
     }
     if (pull_request.head.repo?.full_name !== full_name) {
-        reasons.push("fork からの PR はマージしない")
+        refused.push("fork からの PR はマージしない")
     }
     if (pull_request.base.ref !== pull_request.base.repo.default_branch) {
-        reasons.push(`マージ先が ${pull_request.base.repo.default_branch} ではない`)
+        refused.push(`マージ先が ${pull_request.base.repo.default_branch} ではない`)
     }
     const description = readDescription(pull_request.title)
     if (description === undefined) {
-        reasons.push("PR のタイトルが type(scope): 説明 の形になっていない")
+        refused.push("PR のタイトルが type(scope): 説明 の形になっていない")
     }
     const conventions = await readConventions(request, full_name)
-    reasons.push(...findViolations(conventions, "pull_request", pull_request.title, pull_request.body ?? ""))
-    if (reasons.length > 0) {
-        return { status: "refused", reasons }
+    refused.push(...findViolations(conventions, "pull_request", pull_request.title, pull_request.body ?? ""))
+    if (refused.length > 0) {
+        return { status: "refused", reasons: refused }
+    }
+
+    let changed_paths: string[] | undefined
+    const readChangedPaths = async (): Promise<string[]> => {
+        if (changed_paths === undefined) {
+            // scope は変更したファイルから決める。名前を変えたファイルは、元の場所も変更したものとして数える
+            const files = await readAll<{ filename: string, previous_filename?: string }>(request, `/repos/${full_name}/pulls/${target.number}/files`, (body) => body as { filename: string }[])
+            changed_paths = files.flatMap((file) => file.previous_filename === undefined ? [file.filename] : [file.filename, file.previous_filename])
+        }
+        return changed_paths
     }
 
     // PR が読まれたあとに main が進んでいることがあるので、main の先頭を読み直す
@@ -221,27 +431,31 @@ export const mergePullRequest = async (request: GitHubRequest, target: MergeRequ
     // ブランチの先頭と PR の head が同じときだけ進める
     const head_ref = expectOk(await request("GET", `/repos/${full_name}/git/ref/heads/${encodeURIComponent(pull_request.head.ref)}`), "PR のブランチの先頭を読む") as { object: { sha: string } }
     if (head_ref.object.sha !== head_sha) {
-        reasons.push("PR の head がブランチの先頭にまだ追いついていない。GitHub が push を反映するのを待ってからラベルを付け直す")
+        refused.push("PR の head がブランチの先頭にまだ追いついていない。GitHub が push を反映するのを待ってからラベルを付け直す")
     }
     const comparison = expectOk(await request("GET", `/repos/${full_name}/compare/${base_sha}...${head_sha}`), "main と PR を比べる") as { behind_by: number, ahead_by: number }
     if (comparison.behind_by > 0) {
-        reasons.push(`ブランチが ${pull_request.base.ref} に追いついていない`)
+        refused.push(`ブランチが ${pull_request.base.ref} に追いついていない`)
     }
     if (comparison.ahead_by === 0) {
-        reasons.push("PR に変更がない")
+        refused.push("PR に変更がない")
     }
     const rules = await readBranchRules(request, full_name, pull_request.base.ref)
-    reasons.push(...await checkRequiredChecks(request, full_name, pull_request.base.ref, head_sha, rules))
-    if (!await isOrganizationOwner(request, target.owner, target.labeled_by)) {
-        reasons.push(...await checkApprovals(request, full_name, pull_request.base.ref, target.number, pull_request.user.login, head_sha, rules))
+    const checks = await checkRequiredChecks(request, full_name, pull_request.base.ref, head_sha, rules, readChangedPaths)
+    refused.push(...checks.refused)
+    const waiting = [...checks.waiting]
+    const is_owner = target.labeled_by !== undefined && await isOrganizationOwner(request, target.owner, target.labeled_by)
+    if (!is_owner) {
+        refused.push(...await checkApprovals(request, full_name, pull_request.base.ref, target.number, pull_request.user.login, head_sha, rules))
     }
-    if (reasons.length > 0) {
-        return { status: "refused", reasons }
+    if (refused.length > 0) {
+        return { status: "refused", reasons: [...refused, ...waiting] }
+    }
+    if (waiting.length > 0) {
+        return { status: "waiting", reasons: waiting }
     }
 
-    // scope は変更したファイルから決める。名前を変えたファイルは、元の場所も変更したものとして数える
-    const files = await readAll<{ filename: string, previous_filename?: string }>(request, `/repos/${full_name}/pulls/${target.number}/files`, (body) => body as { filename: string }[])
-    const paths = files.flatMap((file) => file.previous_filename === undefined ? [file.filename] : [file.filename, file.previous_filename])
+    const paths = await readChangedPaths()
     const subject = `${conventions.commit.merge_type}(${allowedScope(conventions, paths)}): ${description}`
 
     // GitHub にマージを頼む。ブランチは書き換えず、author は PR を出した人、committer は GitHub になる。
