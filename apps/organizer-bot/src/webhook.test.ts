@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
 import { createHmac, createVerify, generateKeyPairSync } from "node:crypto"
-import { describe, it } from "node:test"
+import { afterEach, describe, it } from "node:test"
+import { config } from "./config.ts"
 import { createAppJwt } from "./github.ts"
+import worker, { handled_events, type Env } from "./index.ts"
 import { verifySignature } from "./webhook.ts"
 
 describe("verifySignature", () => {
@@ -57,5 +59,62 @@ describe("createAppJwt", () => {
     it("PKCS#1 の鍵は変換を促して止める", async () => {
         const pem = privateKey.export({ type: "pkcs1", format: "pem" }).toString()
         await assert.rejects(createAppJwt("12345", pem), /PKCS#8/)
+    })
+})
+
+describe("webhook のイベント受付", () => {
+    const original = { ...config }
+    const secret = "webhook-secret"
+    const env: Env = {
+        ORGANIZATION: "example-org",
+        BOT_LOGIN: "example-bot",
+        BOT_USER_ID: "100000001",
+        CONVENTIONS_REPOSITORY: "example-org/.github",
+        CHECKER_REPOSITORY: "example-org/organizer-bot",
+        GH_APP_ID: "12345",
+        GH_APP_PRIVATE_KEY: "",
+        GH_WEBHOOK_SECRET: secret,
+    }
+
+    afterEach(() => {
+        Object.assign(config, original)
+    })
+
+    const send = async (event_name: string, payload: unknown): Promise<{ response: Response, waited: Promise<unknown>[] }> => {
+        const body = JSON.stringify(payload)
+        const signature = `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`
+        const waited: Promise<unknown>[] = []
+        const response = await worker.fetch(new Request("https://example.test/webhook", {
+            method: "POST",
+            headers: {
+                "x-github-event": event_name,
+                "x-hub-signature-256": signature,
+            },
+            body,
+        }), env, { waitUntil: (promise) => { waited.push(promise) } })
+        return { response, waited }
+    }
+
+    it("check_suite を含む 4 つのイベントを購読対象にする", () => {
+        assert.deepEqual(handled_events, ["pull_request", "issues", "issue_comment", "check_suite"])
+    })
+
+    it("check_suite のイベントは 202 で受け付け、completed 以外は処理せず終える", async () => {
+        const { response, waited } = await send("check_suite", {
+            action: "requested",
+            installation: { id: 1 },
+            sender: { login: "alice" },
+            repository: { name: "app", owner: { login: "example-org" } },
+            check_suite: { head_sha: "head-sha", pull_requests: [] },
+        })
+        assert.equal(response.status, 202)
+        assert.equal(waited.length, 1)
+        await Promise.all(waited)
+    })
+
+    it("対象外のイベントは 204 で返す", async () => {
+        const { response, waited } = await send("push", { ref: "refs/heads/main" })
+        assert.equal(response.status, 204)
+        assert.equal(waited.length, 0)
     })
 })

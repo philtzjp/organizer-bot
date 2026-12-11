@@ -1,8 +1,8 @@
 import { checkConventions, type CheckTarget } from "./check.ts"
 import { configure, config, splitRepository, type ConfigEnv } from "./config.ts"
 import { cleanFooters, type FooterTarget } from "./footers.ts"
-import { createInstallationRequest, createOrganizationRequest, type GitHubRequest } from "./github.ts"
-import { deleteRefusals, merge_label, mergePullRequest, removeMergeLabel, reportRefusal, waitForMerge, type MergeRequest, type PullRequestTarget } from "./merge.ts"
+import { createInstallationRequest, createOrganizationRequest, expectOk, readAll, type GitHubRequest } from "./github.ts"
+import { deleteRefusals, merge_label, mergePullRequest, readMergeLabelActor, removeMergeLabel, reportRefusal, waitForMerge, type MergeRequest, type PullRequestTarget } from "./merge.ts"
 import { collectStats } from "./stats-collect.ts"
 import { publishFiles, stats_message } from "./stats-publish.ts"
 import { renderStats } from "./stats-render.ts"
@@ -19,6 +19,12 @@ export type Env = ConfigEnv & {
 // 使うのは waitUntil だけなので、Workers の型を入れずにここで書く
 type ExecutionContext = {
     waitUntil(promise: Promise<unknown>): void
+}
+
+export type CheckSuitePullRequest = {
+    number: number
+    head?: { sha?: string, repo?: { url?: string } | null }
+    base?: { ref?: string, repo?: { url?: string } | null }
 }
 
 export type WebhookEvent = {
@@ -40,10 +46,16 @@ export type WebhookEvent = {
     }
     issue?: { number: number, state: string, title: string, body: string | null, user: { login: string } }
     comment?: { id: number, body: string | null, user: { login: string } }
+    check_suite?: {
+        head_sha: string
+        status?: string
+        conclusion?: string | null
+        pull_requests?: CheckSuitePullRequest[]
+    }
 }
 
-// 受けるイベント。App の設定で、この 3 つを購読する
-export const handled_events = ["pull_request", "issues", "issue_comment"]
+// 受けるイベント。App の設定で、この 4 つを購読する
+export const handled_events = ["pull_request", "issues", "issue_comment", "check_suite"]
 
 // マージできたあとの片付け。ラベルと、前に断ったコメントを消す。消せなくてもほかの処理は止めない
 const finishMerge = async (request: GitHubRequest, target: PullRequestTarget): Promise<void> => {
@@ -58,15 +70,13 @@ const finishMerge = async (request: GitHubRequest, target: PullRequestTarget): P
     }
 }
 
-const handleLabeled = async (request: GitHubRequest, event: WebhookEvent): Promise<void> => {
-    const target: MergeRequest = {
-        owner: event.repository.owner.login,
-        repository: event.repository.name,
-        number: event.pull_request!.number,
-        labeled_by: event.sender.login,
-    }
+const attemptMerge = async (request: GitHubRequest, target: MergeRequest): Promise<void> => {
     try {
         const result = await mergePullRequest(request, target)
+        if (result.status === "waiting") {
+            console.log(`${target.owner}/${target.repository}#${target.number} は検査の完了を待つ: ${result.reasons.join(" / ")}`)
+            return
+        }
         if (result.status === "refused") {
             await reportRefusal(request, target, result.reasons)
             return
@@ -89,6 +99,91 @@ const handleLabeled = async (request: GitHubRequest, event: WebhookEvent): Promi
     } catch (error) {
         console.error(`${target.owner}/${target.repository}#${target.number} のマージに失敗した`, error)
         await reportRefusal(request, target, ["bot の処理が途中で失敗した。Worker のログを確かめる"])
+    }
+}
+
+const handleLabeled = async (request: GitHubRequest, event: WebhookEvent): Promise<void> => {
+    const target: MergeRequest = {
+        owner: event.repository.owner.login,
+        repository: event.repository.name,
+        number: event.pull_request!.number,
+        labeled_by: event.sender.login,
+    }
+    await attemptMerge(request, target)
+}
+
+type PullRequestSummary = {
+    number: number
+    state: string
+    head: { sha: string, repo: { full_name: string } | null }
+    labels: { name: string }[]
+}
+
+const isWaitingPullRequest = (pull_request: PullRequestSummary, full_name: string, head_sha: string): boolean =>
+    pull_request.state === "open"
+    && pull_request.head.sha === head_sha
+    && pull_request.head.repo?.full_name === full_name
+    && (pull_request.labels ?? []).some((label) => label.name === merge_label)
+
+// check_suite.completed でマージ判定をやり直す対象の PR を探す。
+// check_suite.pull_requests が空になることがあるため、空のときは commits/<sha>/pulls から探す
+export const findCheckSuiteTargets = async (request: GitHubRequest, event: WebhookEvent): Promise<PullRequestTarget[]> => {
+    const suite = event.check_suite
+    if (suite === undefined || suite.head_sha === "") {
+        return []
+    }
+    const owner = event.repository.owner.login
+    const repository = event.repository.name
+    const full_name = `${owner}/${repository}`
+    const listed = suite.pull_requests ?? []
+    const candidates: PullRequestSummary[] = []
+    if (listed.length > 0) {
+        const seen = new Set<number>()
+        for (const item of listed) {
+            if (seen.has(item.number)) {
+                continue
+            }
+            seen.add(item.number)
+            // 別のリポジトリからの PR は読まずに省く
+            if (item.head?.repo?.url !== undefined && item.base?.repo?.url !== undefined && item.head.repo.url !== item.base.repo.url) {
+                continue
+            }
+            if (item.head?.sha !== undefined && item.head.sha !== suite.head_sha) {
+                continue
+            }
+            const response = await request("GET", `/repos/${full_name}/pulls/${item.number}`)
+            if (response.status === 404) {
+                continue
+            }
+            candidates.push(expectOk(response, "PR を読む") as PullRequestSummary)
+        }
+    } else {
+        const pulls = await readAll<PullRequestSummary>(request, `/repos/${full_name}/commits/${suite.head_sha}/pulls`, (body) => body as PullRequestSummary[])
+        candidates.push(...pulls)
+    }
+    const seen = new Set<number>()
+    const targets: PullRequestTarget[] = []
+    for (const pull_request of candidates) {
+        if (seen.has(pull_request.number) || !isWaitingPullRequest(pull_request, full_name, suite.head_sha)) {
+            continue
+        }
+        seen.add(pull_request.number)
+        targets.push({ owner, repository, number: pull_request.number })
+    }
+    return targets
+}
+
+const handleCheckSuite = async (request: GitHubRequest, event: WebhookEvent): Promise<void> => {
+    const targets = await findCheckSuiteTargets(request, event)
+    for (const target of targets) {
+        try {
+            // check_suite の sender はラベルを付けた人ではないため、PR のイベント履歴から最後に merge ラベルを付けた人を取る
+            const labeled_by = await readMergeLabelActor(request, target)
+            await attemptMerge(request, { ...target, labeled_by })
+        } catch (error) {
+            console.error(`${target.owner}/${target.repository}#${target.number} のマージに失敗した`, error)
+            await reportRefusal(request, target, ["bot の処理が途中で失敗した。Worker のログを確かめる"])
+        }
     }
 }
 
@@ -131,8 +226,13 @@ export const readCheckTarget = (name: string, event: WebhookEvent): CheckTarget 
     return undefined
 }
 
-const handle = async (env: Env, name: string, event: WebhookEvent): Promise<void> => {
-    const request = await createInstallationRequest(env.GH_APP_ID, env.GH_APP_PRIVATE_KEY, event.installation.id)
+export const handleEvent = async (request: GitHubRequest, name: string, event: WebhookEvent): Promise<void> => {
+    if (name === "check_suite") {
+        if (event.action === "completed") {
+            await handleCheckSuite(request, event)
+        }
+        return
+    }
     if (name === "pull_request" && event.action === "labeled" && event.label?.name === merge_label) {
         await handleLabeled(request, event)
         return
@@ -155,6 +255,14 @@ const handle = async (env: Env, name: string, event: WebhookEvent): Promise<void
             console.log(`${check_target.owner}/${check_target.repository} の ${check_target.kind} ${check_target.number} に規約の違反が ${violations.length} 件ある`)
         }
     }
+}
+
+const handle = async (env: Env, name: string, event: WebhookEvent): Promise<void> => {
+    if (name === "check_suite" && event.action !== "completed") {
+        return
+    }
+    const request = await createInstallationRequest(env.GH_APP_ID, env.GH_APP_PRIVATE_KEY, event.installation.id)
+    await handleEvent(request, name, event)
 }
 
 // 書式の検査器と規約を conventions スキルに写す。失敗してもマージの処理は止めず、毎日の cron でもう一度写す

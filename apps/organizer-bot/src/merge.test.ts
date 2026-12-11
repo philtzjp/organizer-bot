@@ -2,8 +2,8 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { beforeEach, describe, it } from "node:test"
 import type { GitHubRequest, GitHubResponse } from "./github.ts"
-import { isMergedWithLabel, type WebhookEvent } from "./index.ts"
-import { deleteRefusals, mergePullRequest, reportRefusal, waitForMerge } from "./merge.ts"
+import { findCheckSuiteTargets, handleEvent, isMergedWithLabel, type WebhookEvent } from "./index.ts"
+import { deleteRefusals, mergePullRequest, readMergeLabelActor, reportRefusal, waitForMerge } from "./merge.ts"
 
 const conventions_yml = readFileSync(new URL("../../../packages/conventions/fixtures/conventions.yml", import.meta.url), "utf8")
 const repo = "/repos/example-org/app"
@@ -186,12 +186,13 @@ describe("mergePullRequest", () => {
         assert.deepEqual(result, { status: "refused", reasons: ["ブランチが main に追いついていない"] })
     })
 
-    it("必須の検査が終わっていない PR はマージしない", async () => {
+    it("必須の検査が終わっていない PR は待機を返す", async () => {
         fake = createFakeGitHub({ [`GET ${repo}/commits/head-sha/check-runs?per_page=100&page=1`]: { status: 200, body: { check_runs: [
             { name: "verify", status: "in_progress", conclusion: null, app: { id: 15368 } },
         ] } } })
         const result = await mergePullRequest(fake.request, target)
-        assert.deepEqual(result, { status: "refused", reasons: ["必須の検査 verify がまだ終わっていない"] })
+        assert.deepEqual(result, { status: "waiting", reasons: ["必須の検査 verify がまだ終わっていない"] })
+        assert.ok(!fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")))
     })
 
     it("必須の検査が失敗している PR はマージしない", async () => {
@@ -207,7 +208,33 @@ describe("mergePullRequest", () => {
             { name: "verify", status: "completed", conclusion: "success", app: { id: 999 } },
         ] } } })
         const result = await mergePullRequest(fake.request, target)
-        assert.equal(result.status, "refused")
+        assert.deepEqual(result, { status: "waiting", reasons: ["必須の検査 verify がまだ終わっていない"] })
+        assert.ok(!fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")))
+    })
+
+    it("検査が実行中でもほかの拒否理由があれば拒否を返す", async () => {
+        fake = createFakeGitHub({
+            [`GET ${repo}/compare/base-sha...head-sha`]: { status: 200, body: { behind_by: 1, ahead_by: 2 } },
+            [`GET ${repo}/commits/head-sha/check-runs?per_page=100&page=1`]: { status: 200, body: { check_runs: [
+                { name: "verify", status: "in_progress", conclusion: null, app: { id: 15368 } },
+            ] } },
+        })
+        const result = await mergePullRequest(fake.request, target)
+        assert.deepEqual(result, { status: "refused", reasons: ["ブランチが main に追いついていない", "必須の検査 verify がまだ終わっていない"] })
+    })
+
+    it("必須の検査が失敗と実行中の両方のときは拒否を返す", async () => {
+        fake = createFakeGitHub({
+            [`GET ${repo}/rules/branches/main`]: { status: 200, body: [
+                { type: "required_status_checks", parameters: { required_status_checks: [{ context: "lint", integration_id: 15368 }, { context: "verify", integration_id: 15368 }] } },
+            ] },
+            [`GET ${repo}/commits/head-sha/check-runs?per_page=100&page=1`]: { status: 200, body: { check_runs: [
+                { name: "lint", status: "completed", conclusion: "failure", app: { id: 15368 } },
+                { name: "verify", status: "in_progress", conclusion: null, app: { id: 15368 } },
+            ] } },
+        })
+        const result = await mergePullRequest(fake.request, target)
+        assert.deepEqual(result, { status: "refused", reasons: ["必須の検査 lint が失敗している", "必須の検査 verify がまだ終わっていない"] })
     })
 
 })
@@ -220,10 +247,10 @@ describe("必須の検査が決まっていないリポジトリ", () => {
         [`GET ${repo}/actions/runs?head_sha=head-sha&per_page=100`]: { status: 200, body: { workflow_runs: workflows } },
     })
 
-    it("CI がまだ終わっていなければマージしない", async () => {
+    it("CI がまだ終わっていなければ待機を返す", async () => {
         const fake = createFakeGitHub(without_required([{ name: "verify", status: "in_progress", conclusion: null }], [{ name: "ci", status: "in_progress", conclusion: null }]))
         const result = await mergePullRequest(fake.request, target)
-        assert.deepEqual(result, { status: "refused", reasons: ["検査 verify がまだ終わっていない", "workflow ci がまだ終わっていない"] })
+        assert.deepEqual(result, { status: "waiting", reasons: ["検査 verify がまだ終わっていない", "workflow ci がまだ終わっていない"] })
         assert.ok(!fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")))
     })
 
@@ -242,6 +269,73 @@ describe("必須の検査が決まっていないリポジトリ", () => {
 
     it("全部が通っていればマージを頼む", async () => {
         const fake = createFakeGitHub(without_required([{ name: "verify", status: "completed", conclusion: "success" }], [{ name: "ci", status: "completed", conclusion: "success" }], [{ context: "example-bot/conventions", state: "success" }]))
+        assert.deepEqual(await mergePullRequest(fake.request, target), { status: "pending", uuid: "merge-uuid" })
+    })
+
+    it("検査と workflow の実行がまだ 0 件でも、PR 向けの workflow があれば開始を待つ", async () => {
+        const fake = createFakeGitHub({
+            ...without_required([], [], [{ context: "organizer-bot/conventions", state: "success" }]),
+            [`GET ${repo}/contents/.github/workflows?ref=head-sha`]: { status: 200, body: [
+                { name: "ci.yml", path: ".github/workflows/ci.yml", type: "file" },
+            ] },
+            [`GET ${repo}/contents/.github/workflows/ci.yml?ref=head-sha`]: { status: 200, body: "name: ci\non:\n  pull_request:\n" },
+        })
+        const result = await mergePullRequest(fake.request, target)
+        assert.deepEqual(result, { status: "waiting", reasons: ["workflow ci がまだ始まっていない"] })
+        assert.ok(!fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")))
+    })
+
+    it("検査と workflow の実行が 0 件で、workflow がなければそのままマージを頼む", async () => {
+        const fake = createFakeGitHub({
+            ...without_required([], [], [{ context: "organizer-bot/conventions", state: "success" }]),
+            [`GET ${repo}/contents/.github/workflows?ref=head-sha`]: { status: 404, body: {} },
+        })
+        assert.deepEqual(await mergePullRequest(fake.request, target), { status: "pending", uuid: "merge-uuid" })
+    })
+
+    it("push や workflow_call 専用の workflow しかなければ待たずにマージを頼む", async () => {
+        const fake = createFakeGitHub({
+            ...without_required([], []),
+            [`GET ${repo}/contents/.github/workflows?ref=head-sha`]: { status: 200, body: [
+                { name: "deploy.yml", path: ".github/workflows/deploy.yml", type: "file" },
+                { name: "conventions.yml", path: ".github/workflows/conventions.yml", type: "file" },
+            ] },
+            [`GET ${repo}/contents/.github/workflows/deploy.yml?ref=head-sha`]: { status: 200, body: "name: deploy\non:\n  push:\n    branches: [main]\n" },
+            [`GET ${repo}/contents/.github/workflows/conventions.yml?ref=head-sha`]: { status: 200, body: "name: conventions\non:\n  workflow_call:\n" },
+        })
+        assert.deepEqual(await mergePullRequest(fake.request, target), { status: "pending", uuid: "merge-uuid" })
+    })
+
+    it("paths 条件に合うファイルを変えた PR では workflow の開始を待ち、対象外なら待たずにマージする", async () => {
+        const workflow_yaml = "name: app-ci\non:\n  pull_request:\n    paths:\n      - apps/**\n"
+        const base = {
+            ...without_required([], []),
+            [`GET ${repo}/contents/.github/workflows?ref=head-sha`]: { status: 200, body: [
+                { name: "app-ci.yml", path: ".github/workflows/app-ci.yml", type: "file" },
+            ] },
+            [`GET ${repo}/contents/.github/workflows/app-ci.yml?ref=head-sha`]: { status: 200, body: workflow_yaml },
+        }
+        const matched = createFakeGitHub({
+            ...base,
+            [`GET ${repo}/pulls/7/files?per_page=100&page=1`]: { status: 200, body: [{ filename: "apps/bot/index.ts" }] },
+        })
+        assert.deepEqual(await mergePullRequest(matched.request, target), { status: "waiting", reasons: ["workflow app-ci がまだ始まっていない"] })
+
+        const unmatched = createFakeGitHub({
+            ...base,
+            [`GET ${repo}/pulls/7/files?per_page=100&page=1`]: { status: 200, body: [{ filename: "docs/naming.md" }] },
+        })
+        assert.deepEqual(await mergePullRequest(unmatched.request, target), { status: "pending", uuid: "merge-uuid" })
+    })
+
+    it("branches 条件がベースブランチに合わない workflow は待たない", async () => {
+        const fake = createFakeGitHub({
+            ...without_required([], []),
+            [`GET ${repo}/contents/.github/workflows?ref=head-sha`]: { status: 200, body: [
+                { name: "release.yml", path: ".github/workflows/release.yml", type: "file" },
+            ] },
+            [`GET ${repo}/contents/.github/workflows/release.yml?ref=head-sha`]: { status: 200, body: "name: release\non:\n  pull_request:\n    branches:\n      - release/*\n" },
+        })
         assert.deepEqual(await mergePullRequest(fake.request, target), { status: "pending", uuid: "merge-uuid" })
     })
 })
@@ -420,6 +514,212 @@ describe("owner がラベルを付けた PR", () => {
         ] } } })
         const result = await mergePullRequest(fake.request, { ...target, labeled_by: "alice" })
         assert.equal(result.status, "refused")
+    })
+
+    it("ラベルを付けた人がわからないときは owner 扱いせず承認を確かめる", async () => {
+        const fake = createFakeGitHub({ ...approval_rules, [`GET ${repo}/pulls/7/reviews?per_page=100&page=1`]: { status: 200, body: [] } })
+        const result = await mergePullRequest(fake.request, { owner: target.owner, repository: target.repository, number: target.number })
+        assert.deepEqual(result, { status: "refused", reasons: ["承認が 1 件要るが、0 件しかない"] })
+        assert.ok(!fake.calls.some((call) => call.path.includes("/memberships/")))
+    })
+})
+
+describe("readMergeLabelActor", () => {
+    const pull_request = { owner: "example-org", repository: "app", number: 7 }
+
+    it("現在の merge ラベルを最後に付けた人の login を返す", async () => {
+        const fake = createFakeGitHub({
+            [`GET ${repo}/issues/7/events?per_page=100&page=1`]: { status: 200, body: [
+                { event: "labeled", actor: { login: "alice" }, label: { name: "merge" } },
+                { event: "unlabeled", actor: { login: "example-bot[bot]" }, label: { name: "merge" } },
+                { event: "labeled", actor: { login: "bob" }, label: { name: "merge" } },
+                { event: "labeled", actor: { login: "alice" }, label: { name: "docs" } },
+            ] },
+        })
+        assert.equal(await readMergeLabelActor(fake.request, pull_request), "bob")
+    })
+
+    it("merge ラベルが外れたあとの履歴しかないか actor が空なら undefined を返す", async () => {
+        const unlabeled = createFakeGitHub({
+            [`GET ${repo}/issues/7/events?per_page=100&page=1`]: { status: 200, body: [
+                { event: "labeled", actor: { login: "alice" }, label: { name: "merge" } },
+                { event: "unlabeled", actor: { login: "alice" }, label: { name: "merge" } },
+            ] },
+        })
+        assert.equal(await readMergeLabelActor(unlabeled.request, pull_request), undefined)
+
+        const missing_actor = createFakeGitHub({
+            [`GET ${repo}/issues/7/events?per_page=100&page=1`]: { status: 200, body: [
+                { event: "labeled", actor: null, label: { name: "merge" } },
+            ] },
+        })
+        assert.equal(await readMergeLabelActor(missing_actor.request, pull_request), undefined)
+    })
+})
+
+describe("handleEvent のマージ待機と check_suite", () => {
+    const base_event = {
+        installation: { id: 1 },
+        repository: { name: "app", owner: { login: "example-org" } },
+    }
+    const labeled_event = (sender = "bob"): WebhookEvent => ({
+        ...base_event,
+        action: "labeled",
+        sender: { login: sender },
+        label: { name: "merge" },
+        pull_request: { number: 7, state: "open", title: default_pull_request.title, body: valid_body, user: { login: "alice" }, head: { sha: "head-sha" }, base: { ref: "main" }, labels: [{ name: "merge" }] },
+    })
+    const check_suite_event = (overrides: Partial<WebhookEvent> = {}): WebhookEvent => ({
+        ...base_event,
+        action: "completed",
+        sender: { login: "github-actions[bot]" },
+        check_suite: {
+            head_sha: "head-sha",
+            status: "completed",
+            conclusion: "success",
+            pull_requests: [{
+                number: 7,
+                head: { sha: "head-sha", repo: { url: "https://api.github.com/repos/example-org/app" } },
+                base: { ref: "main", repo: { url: "https://api.github.com/repos/example-org/app" } },
+            }],
+        },
+        ...overrides,
+    })
+    const open_merged_labeled_pr = { ...default_pull_request, number: 7, labels: [{ name: "merge" }] }
+
+    it("merge ラベル付与時に検査が実行中だけのときはコメントもラベル削除もしない", async () => {
+        const fake = createFakeGitHub({
+            [`GET ${repo}/commits/head-sha/check-runs?per_page=100&page=1`]: { status: 200, body: { check_runs: [
+                { name: "verify", status: "in_progress", conclusion: null, app: { id: 15368 } },
+            ] } },
+        })
+        await handleEvent(fake.request, "pull_request", labeled_event())
+        assert.ok(!fake.calls.some((call) => call.method === "POST" && call.path.endsWith("/comments")))
+        assert.ok(!fake.calls.some((call) => call.method === "DELETE" && call.path.endsWith("/labels/merge")))
+        assert.ok(!fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")))
+    })
+
+    it("merge ラベル付与時に検査失敗などの拒否理由があればコメントしてラベルを外す", async () => {
+        const fake = createFakeGitHub({
+            [`GET ${repo}/commits/head-sha/check-runs?per_page=100&page=1`]: { status: 200, body: { check_runs: [
+                { name: "verify", status: "completed", conclusion: "failure", app: { id: 15368 } },
+            ] } },
+        })
+        await handleEvent(fake.request, "pull_request", labeled_event())
+        assert.ok(fake.calls.some((call) => call.method === "POST" && call.path.endsWith("/comments")))
+        assert.ok(fake.calls.some((call) => call.method === "DELETE" && call.path.endsWith("/labels/merge")))
+    })
+
+    it("check_suite の completed を受けたとき、merge ラベル付き PR の全条件を満たせばマージして片付ける", async () => {
+        const fake = createFakeGitHub({
+            [`GET ${repo}/pulls/7`]: { status: 200, body: open_merged_labeled_pr },
+            [`GET ${repo}/issues/7/events?per_page=100&page=1`]: { status: 200, body: [
+                { event: "labeled", actor: { login: "bob" }, label: { name: "merge" } },
+            ] },
+        })
+        await handleEvent(fake.request, "check_suite", check_suite_event())
+        assert.ok(fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")))
+        assert.ok(fake.calls.some((call) => call.method === "DELETE" && call.path.endsWith("/labels/merge")))
+        assert.ok(!fake.calls.some((call) => call.method === "POST" && call.path.endsWith("/comments")))
+    })
+
+    it("check_suite.pull_requests が空でも commits/<sha>/pulls から対象 PR を探してマージする", async () => {
+        const fake = createFakeGitHub({
+            [`GET ${repo}/commits/head-sha/pulls?per_page=100&page=1`]: { status: 200, body: [open_merged_labeled_pr] },
+            [`GET ${repo}/pulls/7`]: { status: 200, body: open_merged_labeled_pr },
+            [`GET ${repo}/issues/7/events?per_page=100&page=1`]: { status: 200, body: [
+                { event: "labeled", actor: { login: "bob" }, label: { name: "merge" } },
+            ] },
+        })
+        await handleEvent(fake.request, "check_suite", check_suite_event({ check_suite: { head_sha: "head-sha", pull_requests: [] } }))
+        assert.ok(fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")))
+    })
+
+    it("check_suite の completed を受けたとき、検査が失敗していればコメントしてラベルを外す", async () => {
+        const fake = createFakeGitHub({
+            [`GET ${repo}/pulls/7`]: { status: 200, body: open_merged_labeled_pr },
+            [`GET ${repo}/issues/7/events?per_page=100&page=1`]: { status: 200, body: [
+                { event: "labeled", actor: { login: "bob" }, label: { name: "merge" } },
+            ] },
+            [`GET ${repo}/commits/head-sha/check-runs?per_page=100&page=1`]: { status: 200, body: { check_runs: [
+                { name: "verify", status: "completed", conclusion: "failure", app: { id: 15368 } },
+            ] } },
+        })
+        await handleEvent(fake.request, "check_suite", check_suite_event())
+        assert.ok(fake.calls.some((call) => call.method === "POST" && call.path.endsWith("/comments")))
+        assert.ok(fake.calls.some((call) => call.method === "DELETE" && call.path.endsWith("/labels/merge")))
+        assert.ok(!fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")))
+    })
+
+    it("check_suite の completed でも別の必須検査が実行中ならコメントせずラベルを残す", async () => {
+        const fake = createFakeGitHub({
+            [`GET ${repo}/pulls/7`]: { status: 200, body: open_merged_labeled_pr },
+            [`GET ${repo}/issues/7/events?per_page=100&page=1`]: { status: 200, body: [
+                { event: "labeled", actor: { login: "bob" }, label: { name: "merge" } },
+            ] },
+            [`GET ${repo}/rules/branches/main`]: { status: 200, body: [
+                { type: "required_status_checks", parameters: { required_status_checks: [{ context: "lint", integration_id: 15368 }, { context: "verify", integration_id: 15368 }] } },
+            ] },
+            [`GET ${repo}/commits/head-sha/check-runs?per_page=100&page=1`]: { status: 200, body: { check_runs: [
+                { name: "lint", status: "completed", conclusion: "success", app: { id: 15368 } },
+                { name: "verify", status: "in_progress", conclusion: null, app: { id: 15368 } },
+            ] } },
+        })
+        await handleEvent(fake.request, "check_suite", check_suite_event())
+        assert.ok(!fake.calls.some((call) => call.method === "POST" && call.path.endsWith("/comments")))
+        assert.ok(!fake.calls.some((call) => call.method === "DELETE" && call.path.endsWith("/labels/merge")))
+        assert.ok(!fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")))
+    })
+
+    it("check_suite の owner 判定は sender ではなく merge ラベルを付けた人を使う", async () => {
+        const approval_rules: Record<string, GitHubResponse> = {
+            [`GET ${repo}/rules/branches/main`]: { status: 200, body: [
+                { type: "required_status_checks", parameters: { required_status_checks: [{ context: "verify", integration_id: 15368 }] } },
+                { type: "pull_request", parameters: { required_approving_review_count: 1, dismiss_stale_reviews_on_push: false } },
+            ] },
+            [`GET ${repo}/pulls/7`]: { status: 200, body: open_merged_labeled_pr },
+        }
+
+        // owner（alice）がラベルを付け、check_suite の sender が非 owner（bob）のときは承認なしでマージする
+        const owner_labeled = createFakeGitHub({
+            ...approval_rules,
+            [`GET ${repo}/issues/7/events?per_page=100&page=1`]: { status: 200, body: [
+                { event: "labeled", actor: { login: "alice" }, label: { name: "merge" } },
+            ] },
+        })
+        await handleEvent(owner_labeled.request, "check_suite", check_suite_event({ sender: { login: "bob" } }))
+        assert.ok(owner_labeled.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")))
+
+        // 非 owner（bob）がラベルを付け、check_suite の sender が owner（alice）でも承認不足なら拒否する
+        const member_labeled = createFakeGitHub({
+            ...approval_rules,
+            [`GET ${repo}/issues/7/events?per_page=100&page=1`]: { status: 200, body: [
+                { event: "labeled", actor: { login: "bob" }, label: { name: "merge" } },
+            ] },
+            [`GET ${repo}/pulls/7/reviews?per_page=100&page=1`]: { status: 200, body: [] },
+        })
+        await handleEvent(member_labeled.request, "check_suite", check_suite_event({ sender: { login: "alice" } }))
+        assert.ok(!member_labeled.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")))
+        assert.ok(member_labeled.calls.some((call) => call.method === "POST" && call.path.endsWith("/comments")))
+        assert.ok(member_labeled.calls.some((call) => call.method === "DELETE" && call.path.endsWith("/labels/merge")))
+    })
+
+    it("check_suite の completed 以外や、対象外の PR は処理しない", async () => {
+        const requested = createFakeGitHub()
+        await handleEvent(requested.request, "check_suite", check_suite_event({ action: "requested" }))
+        assert.equal(requested.calls.length, 0)
+
+        const targets_fake = createFakeGitHub({
+            [`GET ${repo}/commits/head-sha/pulls?per_page=100&page=1`]: { status: 200, body: [
+                { number: 1, state: "closed", head: { sha: "head-sha", repo: { full_name: "example-org/app" } }, labels: [{ name: "merge" }] },
+                { number: 2, state: "open", head: { sha: "head-sha", repo: { full_name: "example-org/app" } }, labels: [] },
+                { number: 3, state: "open", head: { sha: "newer-sha", repo: { full_name: "example-org/app" } }, labels: [{ name: "merge" }] },
+                { number: 4, state: "open", head: { sha: "head-sha", repo: { full_name: "fork/app" } }, labels: [{ name: "merge" }] },
+                { number: 5, state: "open", head: { sha: "head-sha", repo: { full_name: "example-org/app" } }, labels: [{ name: "merge" }] },
+            ] },
+        })
+        const targets = await findCheckSuiteTargets(targets_fake.request, check_suite_event({ check_suite: { head_sha: "head-sha", pull_requests: [] } }))
+        assert.deepEqual(targets, [{ owner: "example-org", repository: "app", number: 5 }])
     })
 })
 
