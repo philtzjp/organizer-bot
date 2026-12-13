@@ -4,7 +4,6 @@
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
-    "deploy": "wrangler deploy",
     "test": "vp test"
   },
   "dependencies": {

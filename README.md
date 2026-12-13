@@ -106,7 +106,9 @@ pnpm --filter @philtz/organizer-bot exec wrangler secret put GH_WEBHOOK_SECRET
 | philtzjp | philtz-organizer-bot | philtzjp/organizer-bot の `deploy` | `cloudflare` |
 | osaxyz   | osaxyz-organizer-bot | osaxyz/organizer-bot               | `cloudflare` |
 
-philtzjp の分は、main に Worker か検査器の変更が入ると `deploy` がデプロイします。
+philtzjp の分は、`deploy` workflow を Actions の画面から `workflow_dispatch` で手で起動したときだけ、main をデプロイします。main への push では動きません。変更をマージしたあとは、デプロイを別に起動してください。
+
+本番へのデプロイは CI の `workflow_dispatch` だけで行います。手元から `wrangler deploy` や `pnpm deploy` を実行しないでください。pnpm 11.0 以降と 12.6 以降は、`package.json` に `deploy` という名前のスクリプトがあると組み込みの `pnpm deploy` の代わりに実行するので、そのような名前のスクリプトを置きません。エージェントはデプロイしません。
 
 組織を足すときは、その組織にリポジトリと Environment を作り、そのリポジトリの workflow から次のように呼びます。`ref` を省くと main をデプロイします。
 

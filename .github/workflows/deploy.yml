@@ -1,17 +1,9 @@
 name: deploy
 
-# main に入ったら、philtzjp の philtz-organizer-bot の Worker をデプロイする。
+# 手で起動したときだけ、main の philtzjp の philtz-organizer-bot の Worker をデプロイする。push や定期では動かさない。
 # 手順は .github/actions/deploy-worker にあり、値は Environment cloudflare から渡す。値は philtzjp/pulumi が届ける。
 # ほかの組織の bot は、その組織のリポジトリが同じ action を呼んでデプロイする。README を参照する
 on:
-  push:
-    branches: [main]
-    paths:
-      - apps/organizer-bot/**
-      - packages/conventions/**
-      - pnpm-lock.yaml
-      - .github/workflows/deploy.yml
-      - .github/actions/deploy-worker/**
   workflow_dispatch:
 
 permissions:
