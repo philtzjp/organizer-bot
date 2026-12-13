@@ -64,9 +64,18 @@ footers:
     - name: Blacksmith
       # 飾りと 1 つのリンクだけでできた行に当てる
       pattern: "(?:^|\\n)[ \\t]*(?:<sub>)?[_*]?Powered by \\[?Blacksmith\\]?(?:\\([^)\\n]*\\))?[_*]?(?:</sub>)?[ \\t]*(?=\\n|$)"
+    - name: Blacksmith の codesmith
+      # PR の本文を <!-- codesmith:footer --> と <!-- /codesmith:footer --> で囲んだ「View with [code]smith」のリンクの塊に当てる
+      pattern: "(?:^|\\n)[ \\t]*<!-- codesmith:footer -->[\\s\\S]*?<!-- /codesmith:footer -->[ \\t]*(?=\\n|$)"
+    - name: Dependabot
+      # PR の本文の終わりの「Dependabot commands and options」の <details> と、その上の区切りの線や自動マージの印の行に当てる。PR そのものには触れない
+      pattern: "(?:^|\\n)(?:[ \\t]*\\[//\\]: # \\(dependabot-automerge-(?:start|end)\\)[ \\t]*\\n(?:[ \\t]*\\n)*)*(?:[ \\t]*-{3,}[ \\t]*\\n(?:[ \\t]*\\n)*)?[ \\t]*<details>\\s*<summary>Dependabot commands and options</summary>[\\s\\S]*?</details>[ \\t]*(?=\\n|$)"
+    - name: エージェントの Co-Authored-By
+      # 本文に書かれた Co-Authored-By の行のうち、エージェントの名前のものだけに当てる。人の共著者の行と、本文の中でこの語に触れた文には当てない
+      pattern: "(?:^|\\n)[ \\t]*[Cc]o-[Aa]uthored-[Bb]y:[ \\t]*(?:Claude|Cursor|Copilot|Codex|Devin|Gemini)[^\\n<]*<[^>\\n]*>[ \\t]*(?=\\n|$)"
 
-# 中身によらず丸ごと消す bot のコメント
-deleted_bot_comments: ["vercel[bot]"]
+# 中身によらず丸ごと消す bot のコメント。Vercel、Cursor、Dependabot、Blacksmith が付けるもの。PR や Issue そのものは消さない
+deleted_bot_comments: ["vercel[bot]", "cursor[bot]", "dependabot[bot]", "blacksmith-sh[bot]"]
 
 # 書いた人によらず丸ごと消すコメント。pattern はコメントの本文全体に当てる正規表現。Issue と PR の本文には当てない
 deleted_comments:
@@ -80,7 +89,7 @@ deleted_comments:
 # 手元の gh で人のアカウントから書くエージェントは、署名を書いたときだけ見分けられる。
 # コメントを消す処理は organizer-bot が Issue と PR のコメントのイベントで行う。レビューのコメントは見ない
 comments:
-    # この規約の検査と、deleted_comments と deleted_bot_comments による削除を、どちらも行わないリポジトリ。リポジトリの名前か owner/名前 で書く
+    # この規約の検査、deleted_comments と deleted_bot_comments による削除、footers による本文の取り除きを、どれも行わないリポジトリ。リポジトリの名前か owner/名前 で書く
     exclude_repos:
         - varflux
         - uu

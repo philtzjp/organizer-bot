@@ -143,6 +143,33 @@ describe("cleanFooters", () => {
     expect(fake.calls.some((call) => call.method === "DELETE")).toBe(false);
   });
 
+  it("cursor[bot]、dependabot[bot]、blacksmith-sh[bot] のコメントも丸ごと消す", async () => {
+    for (const author of ["cursor[bot]", "dependabot[bot]", "blacksmith-sh[bot]"]) {
+      const fake = createFakeGitHub();
+      const result = await cleanFooters(fake.request, {
+        ...base,
+        kind: "comment",
+        id: 43,
+        author,
+        body: "通知",
+      });
+      expect(result, author).toBe("deleted");
+    }
+  });
+
+  it("dependabot[bot] の PR の本文は消さない", async () => {
+    const fake = createFakeGitHub();
+    const result = await cleanFooters(fake.request, {
+      ...base,
+      kind: "pull_request",
+      id: 8,
+      author: "dependabot[bot]",
+      body: "Bumps x.",
+    });
+    expect(result).toBe("unchanged");
+    expect(fake.calls.some((call) => call.method === "DELETE")).toBe(false);
+  });
+
   it("vercel[bot] のコメントは丸ごと消す", async () => {
     const fake = createFakeGitHub();
     const result = await cleanFooters(fake.request, {
@@ -268,6 +295,26 @@ describe("cleanFooters のコメントの規則", () => {
       expect(await cleanFooters(request, target)).toBe("unchanged");
     }
     expect(calls.some((call) => call.startsWith("DELETE"))).toBe(false);
+  });
+
+  it("exclude_repos のリポジトリでは、本文のフッターも取り除かない", async () => {
+    const calls: string[] = [];
+    const request: GitHubRequest = async (method, path) => {
+      calls.push(`${method} ${path}`);
+      return path.endsWith("/contents/.github/conventions.yml")
+        ? { status: 200, body: conventions_yml }
+        : { status: 200, body: {} };
+    };
+    const result = await cleanFooters(request, {
+      ...base,
+      repository: "uu",
+      kind: "pull_request",
+      id: 5,
+      author: "alice",
+      body: `${body}\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)`,
+    });
+    expect(result).toBe("unchanged");
+    expect(calls.some((call) => call.startsWith("PATCH"))).toBe(false);
   });
 
   it("exclude_repos 以外のリポジトリでは、これまでどおり消す", async () => {

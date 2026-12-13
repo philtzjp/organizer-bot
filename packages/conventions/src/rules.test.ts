@@ -503,6 +503,49 @@ describe("フッター", () => {
     expect(result.body).toBe(text);
   });
 
+  it("Blacksmith の codesmith の塊を取り除く", () => {
+    const codesmith = [
+      "<!-- codesmith:footer -->",
+      "---",
+      '<a href="https://app.blacksmith.sh/x/pr/1"><img alt="View with [code]smith" src="x"></a>',
+      "<!-- /codesmith:footer -->",
+    ].join("\n");
+    const result = stripFooters(conventions, `${body}\n\n${codesmith}`);
+    expect(result.body).toBe(body);
+    expect(result.removed).toEqual(["Blacksmith の codesmith"]);
+  });
+
+  it("Dependabot の commands and options を、線と自動マージの印ごと取り除く", () => {
+    const text = "Bumps x from 1 to 2.\n\nDependabot will resolve any conflicts with this PR.";
+    const footer = [
+      "[//]: # (dependabot-automerge-start)",
+      "[//]: # (dependabot-automerge-end)",
+      "",
+      "---",
+      "",
+      "<details>",
+      "<summary>Dependabot commands and options</summary>",
+      "<br />",
+      "",
+      "- `@dependabot rebase` will rebase this PR",
+      "</details>",
+    ].join("\n");
+    const result = stripFooters(conventions, `${text}\n\n${footer}`);
+    expect(result.body).toBe(text);
+    expect(result.removed).toEqual(["Dependabot"]);
+  });
+
+  it("エージェントの Co-Authored-By の行だけを取り除く", () => {
+    const result = stripFooters(
+      conventions,
+      `${body}\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`,
+    );
+    expect(result.body).toBe(body);
+    expect(result.removed).toEqual(["エージェントの Co-Authored-By"]);
+    const human = `${body}\n\nCo-authored-by: Alice <alice@example.com>\n\n規約で Co-Authored-By を禁じている`;
+    expect(stripFooters(conventions, human).body).toBe(human);
+  });
+
   it("本文の中でツールに触れた文は残す", () => {
     const text = `${body}\n\nClaude Code で生成したコードを Blacksmith のランナーで試した。\`claude.ai/code\` は使わない。`;
     const result = stripFooters(conventions, text);

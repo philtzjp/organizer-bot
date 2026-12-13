@@ -41,7 +41,10 @@ export const cleanFooters = async (
   if (conventions === undefined) {
     return "unchanged";
   }
-  const enforced = target.kind === "comment" && !isCommentExcluded(conventions, full_name);
+  if (isCommentExcluded(conventions, full_name)) {
+    return "unchanged";
+  }
+  const enforced = target.kind === "comment";
   if (
     enforced &&
     (conventions.deleted_bot_comments.includes(target.author) ||
