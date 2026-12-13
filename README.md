@@ -108,7 +108,7 @@ pnpm --filter @philtz/organizer-bot exec wrangler secret put GH_WEBHOOK_SECRET
 
 philtzjp の分は、`deploy` workflow を Actions の画面から `workflow_dispatch` で手で起動したときだけ、main をデプロイします。main への push では動きません。変更をマージしたあとは、デプロイを別に起動してください。
 
-本番へのデプロイは CI の `workflow_dispatch` だけで行います。手元から `wrangler deploy` や `pnpm deploy` を実行しないでください。pnpm 11.0 以降と 12.6 以降は、`package.json` に `deploy` という名前のスクリプトがあると組み込みの `pnpm deploy` の代わりに実行するので、そのような名前のスクリプトを置きません。エージェントはデプロイしません。
+本番へのデプロイは CI の `workflow_dispatch` だけで行います。手元から `wrangler deploy` や `pnpm deploy` を実行しないでください。pnpm 11.0 以降と 12.6 以降は、`package.json` に `deploy` という名前のスクリプトがあると組み込みの `pnpm deploy` の代わりに実行するので、そのような名前のスクリプトを置きません。エージェントの振る舞いは `deploy-safety` スキルに従い、ロールバック不可能な作業のみ確認を行います。ビルドステップがデプロイを含む場合などに注意し、意図せぬ変更によるダウンタイムを発生させないように心がけつつ、自律的な作業を求められている・包括的な許可を与えられていると判断できる場合は作業を継続します。
 
 組織を足すときは、その組織にリポジトリと Environment を作り、そのリポジトリの workflow から次のように呼びます。`ref` を省くと main をデプロイします。
 
