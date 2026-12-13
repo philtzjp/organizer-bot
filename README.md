@@ -108,6 +108,8 @@ pnpm --filter @philtz/organizer-bot exec wrangler secret put GH_WEBHOOK_SECRET
 
 philtzjp の分は、main に Worker か検査器の変更が入ると `deploy` がデプロイします。
 
+本番へのデプロイは CI だけで行います。手元から `wrangler deploy` や `pnpm deploy` を実行しないでください。pnpm 11.0 以降と 12.6 以降は、`package.json` に `deploy` という名前のスクリプトがあると組み込みの `pnpm deploy` の代わりに実行するので、そのような名前のスクリプトを置きません。エージェントはデプロイしません。
+
 組織を足すときは、その組織にリポジトリと Environment を作り、そのリポジトリの workflow から次のように呼びます。`ref` を省くと main をデプロイします。
 
 ```yaml
