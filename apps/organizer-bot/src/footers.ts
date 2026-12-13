@@ -1,7 +1,12 @@
-import { findDeletedComment, stripFooters } from "@philtz/conventions/rules";
+import {
+  findCommentViolation,
+  findDeletedComment,
+  isCommentExcluded,
+  stripFooters,
+} from "@philtz/conventions/rules";
 
-import { readConventions } from "./conventions.ts";
-import { expectOk, type GitHubRequest } from "./github.ts";
+import { readConventionsOrSkip } from "./conventions.ts";
+import { botCommitter, expectOk, type GitHubRequest } from "./github.ts";
 
 export type FooterTarget = {
   owner: string;
@@ -15,25 +20,53 @@ export type FooterTarget = {
 
 export type FooterResult = "unchanged" | "stripped" | "deleted";
 
+const deleteComment = async (
+  request: GitHubRequest,
+  full_name: string,
+  id: number,
+): Promise<void> => {
+  const response = await request("DELETE", `/repos/${full_name}/issues/comments/${id}`);
+
+  if (response.status !== 404) {
+    expectOk(response, "コメントを消す");
+  }
+};
+
 export const cleanFooters = async (
   request: GitHubRequest,
   target: FooterTarget,
 ): Promise<FooterResult> => {
   const full_name = `${target.owner}/${target.repository}`;
-  const conventions = await readConventions(request, full_name);
+  const conventions = await readConventionsOrSkip(request, full_name, "本文の処理を省く");
+  if (conventions === undefined) {
+    return "unchanged";
+  }
+  if (isCommentExcluded(conventions, full_name)) {
+    return "unchanged";
+  }
+  const enforced = target.kind === "comment";
   if (
-    target.kind === "comment" &&
+    enforced &&
     (conventions.deleted_bot_comments.includes(target.author) ||
       findDeletedComment(conventions, target.body) !== undefined)
   ) {
-    const response = await request("DELETE", `/repos/${full_name}/issues/comments/${target.id}`);
-
-    if (response.status !== 404) {
-      expectOk(response, "コメントを消す");
-    }
+    await deleteComment(request, full_name, target.id);
     return "deleted";
   }
   const { body, removed } = stripFooters(conventions, target.body);
+  const violation =
+    enforced && target.author !== botCommitter().name
+      ? findCommentViolation(conventions, { author: target.author, body })
+      : undefined;
+  if (violation !== undefined) {
+    console.log(
+      `${full_name} のコメント ${target.id} が規約に合わない: ${violation.reason} (${violation.action})`,
+    );
+    if (violation.action === "delete") {
+      await deleteComment(request, full_name, target.id);
+      return "deleted";
+    }
+  }
   if (removed.length === 0) {
     return "unchanged";
   }

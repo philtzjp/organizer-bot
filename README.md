@@ -53,6 +53,10 @@ GitHub の組織の運用を手伝う GitHub App の bot です。Philtz の組�
 2. そのリポジトリの `.github/conventions.yml` の `footers` の形に当たる部分を本文から取り除き、本文を書き直す。ファイルがなければ組織の `.github` の `conventions.yml` を使う
 3. `deleted_bot_comments` に挙げた bot のコメントは、丸ごと消す
 
+4. エージェントのコメントは、`comments` の規則で検査する。署名がないか形が違うものと、`comments.forbidden` の種類に当たるものを消す。エージェントは、`comments.agent_authors` に一致する書き手と、先頭行が `comments.signature.prefix` で始まるコメントを書いた人。人のコメントには当てない。`comments.exclude_repos` に挙げたリポジトリでは、この検査、`deleted_bot_comments` と `deleted_comments` による削除、本文のフッターの取り除きをどれも行わない。`comments.signature.action` を `log` にすると、消さずに Worker のログに残すだけになる
+
+規約は 1 分間 Worker の中に残し、読み直せないときは最後に読めた規約を使います。何も読めたことがないときは、`organizer-bot/conventions` に成功を付けて検査を省き、PR を止めません。
+
 書き直すと編集のイベントがもう一度届きますが、そのときはフッターがないので何もしません。コメントの名前の横に出る「with Claude」は、どの App を通して投稿したかの記録で、本文ではないので消せません。
 
 ## 準備

@@ -8,6 +8,8 @@ import {
   checkIssue,
   checkPullRequest,
   checkTag,
+  findCommentViolation,
+  isCommentExcluded,
   loadConventions,
   stripFooters,
 } from "./rules.ts";
@@ -501,6 +503,49 @@ describe("フッター", () => {
     expect(result.body).toBe(text);
   });
 
+  it("Blacksmith の codesmith の塊を取り除く", () => {
+    const codesmith = [
+      "<!-- codesmith:footer -->",
+      "---",
+      '<a href="https://app.blacksmith.sh/x/pr/1"><img alt="View with [code]smith" src="x"></a>',
+      "<!-- /codesmith:footer -->",
+    ].join("\n");
+    const result = stripFooters(conventions, `${body}\n\n${codesmith}`);
+    expect(result.body).toBe(body);
+    expect(result.removed).toEqual(["Blacksmith の codesmith"]);
+  });
+
+  it("Dependabot の commands and options を、線と自動マージの印ごと取り除く", () => {
+    const text = "Bumps x from 1 to 2.\n\nDependabot will resolve any conflicts with this PR.";
+    const footer = [
+      "[//]: # (dependabot-automerge-start)",
+      "[//]: # (dependabot-automerge-end)",
+      "",
+      "---",
+      "",
+      "<details>",
+      "<summary>Dependabot commands and options</summary>",
+      "<br />",
+      "",
+      "- `@dependabot rebase` will rebase this PR",
+      "</details>",
+    ].join("\n");
+    const result = stripFooters(conventions, `${text}\n\n${footer}`);
+    expect(result.body).toBe(text);
+    expect(result.removed).toEqual(["Dependabot"]);
+  });
+
+  it("エージェントの Co-Authored-By の行だけを取り除く", () => {
+    const result = stripFooters(
+      conventions,
+      `${body}\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`,
+    );
+    expect(result.body).toBe(body);
+    expect(result.removed).toEqual(["エージェントの Co-Authored-By"]);
+    const human = `${body}\n\nCo-authored-by: Alice <alice@example.com>\n\n規約で Co-Authored-By を禁じている`;
+    expect(stripFooters(conventions, human).body).toBe(human);
+  });
+
   it("本文の中でツールに触れた文は残す", () => {
     const text = `${body}\n\nClaude Code で生成したコードを Blacksmith のランナーで試した。\`claude.ai/code\` は使わない。`;
     const result = stripFooters(conventions, text);
@@ -555,5 +600,99 @@ describe("説明の判定の指示", () => {
     expect(prompt).toContain(
       "'会話のモデルを Auto に固定し、モデルを選べるスレッドと秘密のスレッドと Abliterated Large V2 を足す'",
     );
+  });
+});
+
+describe("コメントの規則", () => {
+  const sig = "✳︎ Anthropic Claude Sonnet 5.5";
+  const violation = (author: string, body: string) =>
+    findCommentViolation(conventions, { author, body });
+
+  it("人のコメントは、署名がなくても検査しない", () => {
+    expect(violation("alice", "対応完了しました")).toBeUndefined();
+    expect(violation("alice", "重複です")).toBeUndefined();
+  });
+
+  it("agent_authors の書き手は、署名がないと違反にする", () => {
+    expect(violation("claude[bot]", "原因は設定の誤りでした")?.action).toBe("delete");
+    expect(violation("claude[bot]", "原因は設定の誤りでした")?.reason).toContain("署名");
+  });
+
+  it("agent_authors の書き手でも、署名があり中身があれば通す", () => {
+    expect(violation("claude[bot]", `${sig}\n\n原因は設定の誤りでした`)).toBeUndefined();
+  });
+
+  it("署名を名乗る人のコメントは、署名の形と次の空行を検査する", () => {
+    expect(violation("alice", `${sig}\n\n原因は設定の誤りでした`)).toBeUndefined();
+    expect(violation("alice", `✳︎\n\n原因は設定の誤りでした`)?.reason).toContain("署名");
+    expect(violation("alice", `${sig}\n原因は設定の誤りでした`)?.reason).toContain("空け");
+  });
+
+  it("署名を名乗る人の完了報告や重複の報告を違反にする", () => {
+    for (const text of [
+      "対応完了しました",
+      "実装が完了しました。",
+      "実装しました",
+      "Done",
+      "All done!",
+      "PR #12 を作成しました。",
+      "重複です",
+      "Duplicate of #12",
+      "#12 と重複しています",
+    ]) {
+      expect(violation("alice", `${sig}\n\n${text}`)?.reason, text).toContain("禁止するコメント");
+    }
+  });
+
+  it("理由や結果を続けたコメントは、禁止の種類に当てない", () => {
+    for (const text of [
+      "修正しました。原因は null の参照で、境界の値を足して直しました。",
+      "対応しました\n\n- 設定の既定値を変えた\n- テストを足した",
+      "Done once the migration finishes, because the lock is held.",
+      "重複の判定は、タイトルの一致で行う",
+    ]) {
+      expect(violation("alice", `${sig}\n\n${text}`), text).toBeUndefined();
+    }
+  });
+
+  it("規則がない規約と、壊れた正規表現は何も起こさない", () => {
+    const { comments: _removed, ...without } = conventions;
+    expect(findCommentViolation(without, { author: "claude[bot]", body: "x" })).toBeUndefined();
+    const broken = {
+      ...conventions,
+      comments: {
+        ...conventions.comments!,
+        agent_authors: ["("],
+        forbidden: [{ name: "壊れた", pattern: "(" }],
+      },
+    };
+    expect(findCommentViolation(broken, { author: "claude[bot]", body: "x" })).toBeUndefined();
+    expect(findCommentViolation(broken, { author: "a", body: `${sig}\n\nx` })).toBeUndefined();
+  });
+
+  it("exclude_repos は、リポジトリの名前でも owner/名前 でも当てる", () => {
+    expect(isCommentExcluded(conventions, "philtzjp/varflux")).toBe(true);
+    expect(isCommentExcluded(conventions, "philtzjp/uu")).toBe(true);
+    expect(isCommentExcluded(conventions, "philtzjp/g")).toBe(false);
+    expect(isCommentExcluded(conventions, "philtzjp/uuid")).toBe(false);
+    const qualified = {
+      ...conventions,
+      comments: { ...conventions.comments!, exclude_repos: ["philtzjp/g"] },
+    };
+    expect(isCommentExcluded(qualified, "philtzjp/g")).toBe(true);
+    expect(isCommentExcluded(qualified, "other/g")).toBe(false);
+    const { comments: _removed, ...without } = conventions;
+    expect(isCommentExcluded(without, "philtzjp/varflux")).toBe(false);
+  });
+
+  it("規則ごとの action を返す", () => {
+    const logged = {
+      ...conventions,
+      comments: {
+        ...conventions.comments!,
+        signature: { ...conventions.comments!.signature, action: "log" as const },
+      },
+    };
+    expect(findCommentViolation(logged, { author: "claude[bot]", body: "x" })?.action).toBe("log");
   });
 });
