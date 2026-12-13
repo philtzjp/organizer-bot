@@ -247,6 +247,34 @@ describe("cleanFooters のコメントの規則", () => {
     ).toBe("unchanged");
   });
 
+  it("exclude_repos のリポジトリでは、どの規則でもコメントを消さない", async () => {
+    const calls: string[] = [];
+    const request: GitHubRequest = async (method, path) => {
+      calls.push(`${method} ${path}`);
+      return path.endsWith("/contents/.github/conventions.yml")
+        ? { status: 200, body: conventions_yml }
+        : { status: 200, body: {} };
+    };
+    const excluded = (author: string, text: string) => ({
+      ...comment(author, text),
+      repository: "varflux",
+    });
+    for (const target of [
+      excluded("claude[bot]", "原因は設定です"),
+      excluded("alice", `${sig}\n\n対応完了しました`),
+      excluded("vercel[bot]", "[vc]: #abc"),
+      excluded("7MPra", "ので、この Issue を閉じます"),
+    ]) {
+      expect(await cleanFooters(request, target)).toBe("unchanged");
+    }
+    expect(calls.some((call) => call.startsWith("DELETE"))).toBe(false);
+  });
+
+  it("exclude_repos 以外のリポジトリでは、これまでどおり消す", async () => {
+    const fake = createFakeGitHub();
+    expect(await cleanFooters(fake.request, comment("vercel[bot]", "[vc]: #abc"))).toBe("deleted");
+  });
+
   it("規約を読めず、何も読めたことがないときは何もしない", async () => {
     vi.resetModules();
     const fresh = await import("./footers.ts");

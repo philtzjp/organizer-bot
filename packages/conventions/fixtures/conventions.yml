@@ -80,6 +80,10 @@ deleted_comments:
 # 手元の gh で人のアカウントから書くエージェントは、署名を書いたときだけ見分けられる。
 # コメントを消す処理は organizer-bot が Issue と PR のコメントのイベントで行う。レビューのコメントは見ない
 comments:
+    # この規約の検査と、deleted_comments と deleted_bot_comments による削除を、どちらも行わないリポジトリ。リポジトリの名前か owner/名前 で書く
+    exclude_repos:
+        - varflux
+        - uu
     # 書き手のログインに当てる正規表現。人のアカウントを入れない。bot 自身と、署名を付けられない外部の bot は入れない
     agent_authors:
         - "^(?:claude|cursor|copilot-swe-agent|codex|devin-ai-integration)\\[bot\\]$"

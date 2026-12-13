@@ -74,6 +74,7 @@ export type Conventions = {
 };
 
 export type CommentRules = {
+  exclude_repos?: string[];
   agent_authors: string[];
   signature: Signature & { prefix: string; action: CommentAction };
   forbidden: { name: string; pattern: string; flags?: string; action?: CommentAction }[];
@@ -89,6 +90,13 @@ export const loadConventions = (path: string): Conventions =>
 export const findDeletedComment = (conventions: Conventions, body: string): string | undefined =>
   (conventions.deleted_comments ?? []).find((entry) => new RegExp(entry.pattern, "u").test(body))
     ?.name;
+
+export const isCommentExcluded = (conventions: Conventions, full_name: string): boolean => {
+  const short = full_name.slice(full_name.indexOf("/") + 1);
+  return (conventions.comments?.exclude_repos ?? []).some(
+    (entry) => entry === full_name || entry === short,
+  );
+};
 
 const safeTest = (pattern: string, flags: string, text: string): boolean => {
   try {

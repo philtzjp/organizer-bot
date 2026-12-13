@@ -1,4 +1,9 @@
-import { findCommentViolation, findDeletedComment, stripFooters } from "@philtz/conventions/rules";
+import {
+  findCommentViolation,
+  findDeletedComment,
+  isCommentExcluded,
+  stripFooters,
+} from "@philtz/conventions/rules";
 
 import { readConventionsOrSkip } from "./conventions.ts";
 import { botCommitter, expectOk, type GitHubRequest } from "./github.ts";
@@ -36,8 +41,9 @@ export const cleanFooters = async (
   if (conventions === undefined) {
     return "unchanged";
   }
+  const enforced = target.kind === "comment" && !isCommentExcluded(conventions, full_name);
   if (
-    target.kind === "comment" &&
+    enforced &&
     (conventions.deleted_bot_comments.includes(target.author) ||
       findDeletedComment(conventions, target.body) !== undefined)
   ) {
@@ -46,7 +52,7 @@ export const cleanFooters = async (
   }
   const { body, removed } = stripFooters(conventions, target.body);
   const violation =
-    target.kind === "comment" && target.author !== botCommitter().name
+    enforced && target.author !== botCommitter().name
       ? findCommentViolation(conventions, { author: target.author, body })
       : undefined;
   if (violation !== undefined) {

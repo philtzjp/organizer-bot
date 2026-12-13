@@ -9,6 +9,7 @@ import {
   checkPullRequest,
   checkTag,
   findCommentViolation,
+  isCommentExcluded,
   loadConventions,
   stripFooters,
 } from "./rules.ts";
@@ -624,6 +625,21 @@ describe("コメントの規則", () => {
     };
     expect(findCommentViolation(broken, { author: "claude[bot]", body: "x" })).toBeUndefined();
     expect(findCommentViolation(broken, { author: "a", body: `${sig}\n\nx` })).toBeUndefined();
+  });
+
+  it("exclude_repos は、リポジトリの名前でも owner/名前 でも当てる", () => {
+    expect(isCommentExcluded(conventions, "philtzjp/varflux")).toBe(true);
+    expect(isCommentExcluded(conventions, "philtzjp/uu")).toBe(true);
+    expect(isCommentExcluded(conventions, "philtzjp/g")).toBe(false);
+    expect(isCommentExcluded(conventions, "philtzjp/uuid")).toBe(false);
+    const qualified = {
+      ...conventions,
+      comments: { ...conventions.comments!, exclude_repos: ["philtzjp/g"] },
+    };
+    expect(isCommentExcluded(qualified, "philtzjp/g")).toBe(true);
+    expect(isCommentExcluded(qualified, "other/g")).toBe(false);
+    const { comments: _removed, ...without } = conventions;
+    expect(isCommentExcluded(without, "philtzjp/varflux")).toBe(false);
   });
 
   it("規則ごとの action を返す", () => {
