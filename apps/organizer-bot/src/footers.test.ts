@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { cleanFooters } from "./footers.ts";
 import type { GitHubRequest, GitHubResponse } from "./github.ts";
@@ -194,5 +194,64 @@ describe("readFooterTarget", () => {
       },
     };
     expect(readFooterTarget("issues", event)).toBeUndefined();
+  });
+});
+
+describe("cleanFooters のコメントの規則", () => {
+  const comment = (author: string, text: string) => ({
+    ...base,
+    kind: "comment" as const,
+    id: 7,
+    author,
+    body: text,
+  });
+  const sig = "✳︎ Anthropic Claude Sonnet 5.5";
+
+  it("署名のないエージェントのコメントを消す", async () => {
+    const fake = createFakeGitHub();
+    expect(await cleanFooters(fake.request, comment("claude[bot]", "原因は設定です"))).toBe(
+      "deleted",
+    );
+    expect(fake.calls.at(-1)).toEqual({
+      method: "DELETE",
+      path: `${repo}/issues/comments/7`,
+      body: undefined,
+    });
+  });
+
+  it("署名付きの完了報告を消す", async () => {
+    const fake = createFakeGitHub();
+    expect(await cleanFooters(fake.request, comment("alice", `${sig}\n\n対応完了しました`))).toBe(
+      "deleted",
+    );
+  });
+
+  it("人のコメントと、署名付きで中身のあるコメントは消さない", async () => {
+    const fake = createFakeGitHub();
+    expect(await cleanFooters(fake.request, comment("alice", "対応完了しました"))).toBe(
+      "unchanged",
+    );
+    expect(
+      await cleanFooters(fake.request, comment("claude[bot]", `${sig}\n\n原因は設定です`)),
+    ).toBe("unchanged");
+    expect(fake.calls.some((call) => call.method === "DELETE")).toBe(false);
+  });
+
+  it("bot 自身のコメントは検査しない", async () => {
+    const fake = createFakeGitHub();
+    expect(
+      await cleanFooters(
+        fake.request,
+        comment("example-bot[bot]", "✳︎ example-bot\n\n対応完了しました"),
+      ),
+    ).toBe("unchanged");
+  });
+
+  it("規約を読めず、何も読めたことがないときは何もしない", async () => {
+    vi.resetModules();
+    const fresh = await import("./footers.ts");
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const request: GitHubRequest = async () => ({ status: 500, body: {} });
+    expect(await fresh.cleanFooters(request, comment("claude[bot]", "x"))).toBe("unchanged");
   });
 });

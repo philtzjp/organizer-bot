@@ -6,7 +6,7 @@ import {
 } from "@philtz/conventions/rules";
 
 import { config } from "./config.ts";
-import { readConventions } from "./conventions.ts";
+import { readConventionsOrSkip } from "./conventions.ts";
 import { botCommitter, botSignature, expectOk, readAll, type GitHubRequest } from "./github.ts";
 
 export const status_context = "organizer-bot/conventions";
@@ -95,7 +95,20 @@ export const checkConventions = async (
   target: CheckTarget,
 ): Promise<string[]> => {
   const full_name = `${target.owner}/${target.repository}`;
-  const conventions = await readConventions(request, full_name);
+  const conventions = await readConventionsOrSkip(request, full_name, "検査を省く");
+  if (conventions === undefined) {
+    if (target.head_sha !== undefined) {
+      expectOk(
+        await request("POST", `/repos/${full_name}/statuses/${target.head_sha}`, {
+          state: "success",
+          context: status_context,
+          description: "規約を読めなかったので検査を省いた",
+        }),
+        "ステータスを付ける",
+      );
+    }
+    return [];
+  }
   const violations = findViolations(conventions, target.kind, target.title, target.body);
   if (target.head_sha !== undefined) {
     expectOk(

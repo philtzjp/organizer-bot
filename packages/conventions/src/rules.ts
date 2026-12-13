@@ -69,7 +69,19 @@ export type Conventions = {
   deleted_bot_comments: string[];
 
   deleted_comments?: { name: string; pattern: string }[];
+
+  comments?: CommentRules;
 };
+
+export type CommentRules = {
+  agent_authors: string[];
+  signature: Signature & { prefix: string; action: CommentAction };
+  forbidden: { name: string; pattern: string; flags?: string; action?: CommentAction }[];
+};
+
+export type CommentAction = "delete" | "log";
+
+export type CommentViolation = { reason: string; action: CommentAction };
 
 export const loadConventions = (path: string): Conventions =>
   parse(readFileSync(path, "utf8")) as Conventions;
@@ -77,6 +89,39 @@ export const loadConventions = (path: string): Conventions =>
 export const findDeletedComment = (conventions: Conventions, body: string): string | undefined =>
   (conventions.deleted_comments ?? []).find((entry) => new RegExp(entry.pattern, "u").test(body))
     ?.name;
+
+const safeTest = (pattern: string, flags: string, text: string): boolean => {
+  try {
+    return new RegExp(pattern, flags).test(text);
+  } catch {
+    return false;
+  }
+};
+
+export const isAgentComment = (rules: CommentRules, author: string, body: string): boolean =>
+  rules.agent_authors.some((pattern) => safeTest(pattern, "u", author)) ||
+  body.trimStart().startsWith(rules.signature.prefix);
+
+export const findCommentViolation = (
+  conventions: Conventions,
+  comment: { author: string; body: string },
+): CommentViolation | undefined => {
+  const rules = conventions.comments;
+  if (rules === undefined || !isAgentComment(rules, comment.author, comment.body)) {
+    return undefined;
+  }
+  const action = rules.signature.action;
+  const signature = splitSignature({ ...rules.signature, required: true }, comment.body);
+  const [problem] = signature.errors;
+  if (problem !== undefined) {
+    return { reason: `署名: ${problem}`, action };
+  }
+  const rest = signature.rest.trim();
+  const kind = rules.forbidden.find((entry) => safeTest(entry.pattern, entry.flags ?? "u", rest));
+  return kind === undefined
+    ? undefined
+    : { reason: `禁止するコメント: ${kind.name}`, action: kind.action ?? "delete" };
+};
 
 const emoji_pattern = /(?![©®™])\p{Extended_Pictographic}/u;
 const co_authored_by_pattern = /co-authored-by:/i;

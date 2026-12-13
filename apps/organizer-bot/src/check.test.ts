@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { checkConventions, status_context, type CheckTarget } from "./check.ts";
 import type { GitHubRequest, GitHubResponse } from "./github.ts";
@@ -192,5 +192,21 @@ describe("readCheckTarget", () => {
       issue: { number: 3, state: "open", title: "t", body: null, user: { login: "alice" } },
     };
     expect(readCheckTarget("issues", event)?.kind).toBe("issue");
+  });
+});
+
+describe("規約を読めないとき", () => {
+  it("PR を止めないよう成功のステータスを付けて、違反を報告しない", async () => {
+    const calls: Call[] = [];
+    const request: GitHubRequest = async (method, path, body) => {
+      calls.push({ method, path, body });
+      return method === "GET" ? { status: 500, body: {} } : { status: 201, body: {} };
+    };
+    vi.resetModules();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const fresh = await import("./check.ts");
+    expect(await fresh.checkConventions(request, pull_request)).toEqual([]);
+    expect(statusOf(calls)).toMatchObject({ state: "success", context: status_context });
+    expect(calls.some((call) => call.path.endsWith("/comments"))).toBe(false);
   });
 });
