@@ -84,29 +84,8 @@ export type CommentAction = "delete" | "log";
 
 export type CommentViolation = { reason: string; action: CommentAction };
 
-const legacy_commit_keys = {
-  merge_type: "squash_type",
-  leaf_parents: "container_directories",
-  repository_scope: "root_scope",
-} as const;
-
-export const normalizeConventions = (value: unknown): Conventions => {
-  const commit = (value as { commit?: Record<string, unknown> } | null)?.commit;
-  if (typeof commit !== "object" || commit === null) {
-    return value as Conventions;
-  }
-  const normalized: Record<string, unknown> = { ...commit };
-  for (const [legacy, current] of Object.entries(legacy_commit_keys)) {
-    if (normalized[current] === undefined && normalized[legacy] !== undefined) {
-      normalized[current] = normalized[legacy];
-    }
-    delete normalized[legacy];
-  }
-  return { ...(value as object), commit: normalized } as Conventions;
-};
-
 export const loadConventions = (path: string): Conventions =>
-  normalizeConventions(parse(readFileSync(path, "utf8")));
+  parse(readFileSync(path, "utf8")) as Conventions;
 
 export const findDeletedComment = (conventions: Conventions, body: string): string | undefined =>
   (conventions.deleted_comments ?? []).find((entry) => new RegExp(entry.pattern, "u").test(body))

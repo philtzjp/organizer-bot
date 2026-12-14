@@ -1,4 +1,4 @@
-import { normalizeConventions, type Conventions } from "@philtz/conventions/rules";
+import type { Conventions } from "@philtz/conventions/rules";
 import { parse } from "yaml";
 
 import { config } from "./config.ts";
@@ -51,7 +51,7 @@ const fetchConventions = async (
   if (source.status !== 200 || typeof source.body !== "string") {
     throw new Error(`規約のファイルを読めなかった: ${source.status}`);
   }
-  const parsed: unknown = normalizeConventions(parse(source.body));
+  const parsed: unknown = parse(source.body);
   if (!isConventions(parsed)) {
     throw new Error("規約のファイルの形が違う");
   }

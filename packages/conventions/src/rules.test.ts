@@ -11,7 +11,6 @@ import {
   findCommentViolation,
   isCommentExcluded,
   loadConventions,
-  normalizeConventions,
   stripFooters,
 } from "./rules.ts";
 
@@ -176,29 +175,6 @@ describe("scope と変更したファイル", () => {
     expect(
       allowedScope(conventions, ["stacks/github/src/a.ts", "packages/conventions/src/b.ts"]),
     ).toBe("repo");
-  });
-
-  it("移行のあいだは、旧い名前のキーも読む", () => {
-    const { container_directories, root_scope, squash_type, ...rest } = conventions.commit;
-    const legacy = normalizeConventions({
-      ...conventions,
-      commit: {
-        ...rest,
-        leaf_parents: container_directories,
-        repository_scope: root_scope,
-        merge_type: squash_type,
-      },
-    });
-    expect(legacy.commit).toEqual(conventions.commit);
-    expect(allowedScope(legacy, ["stacks/github/src/teams.ts"])).toBe("github");
-  });
-
-  it("新しい名前のキーがあれば、旧い名前のキーより優先する", () => {
-    const both = normalizeConventions({
-      ...conventions,
-      commit: { ...conventions.commit, repository_scope: "all" },
-    });
-    expect(both.commit.root_scope).toBe("repo");
   });
 
   it("変更したファイルと合わない scope を止める", () => {
