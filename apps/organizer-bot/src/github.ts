@@ -35,7 +35,7 @@ const importPrivateKey = async (value: string): Promise<CryptoKey> => {
   const pem = value.replace(/\\n/g, "\n").trim();
   if (pem.includes("BEGIN RSA PRIVATE KEY")) {
     throw new Error(
-      "秘密鍵が PKCS#1 の形です。docs/setup.md の手順で PKCS#8 に変換してから secret に入れてください",
+      "秘密鍵が PKCS#1 の形です。README の「2. 秘密鍵を PKCS#8 に変える」の手順で PKCS#8 に変換してから secret に入れてください",
     );
   }
   const base64 = pem.replace(/-----(BEGIN|END) PRIVATE KEY-----/g, "").replace(/\s+/g, "");
