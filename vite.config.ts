@@ -1,8 +1,8 @@
-import { philtz } from "@startingpoint/config";
-import { defineConfig } from "vite-plus";
+import { defineConfig } from "@startingpoint/config";
+import { defineConfig as vitePlus } from "vite-plus";
 
-export default defineConfig(
-  philtz({
+export default vitePlus(
+  defineConfig({
     fmt: {
       ignorePatterns: ["packages/conventions/skill/cli.mjs", "packages/conventions/fixtures/**"],
     },
