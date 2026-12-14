@@ -209,7 +209,7 @@ importers:
 
   apps/organizer-bot:
     dependencies:
-      '@philtz/conventions':
+      '@organizer-bot/conventions':
         specifier: workspace:*
         version: link:../../packages/conventions
       yaml:

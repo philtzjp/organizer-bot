@@ -1,4 +1,4 @@
-import { allowedScope } from "@philtz/conventions/rules";
+import { allowedScope } from "@organizer-bot/conventions/rules";
 import { parse } from "yaml";
 
 import { findViolations } from "./check.ts";

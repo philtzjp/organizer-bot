@@ -1,2 +1,7 @@
 category: meta
 visibility: public
+exemptions:
+  - rule: markdown-files
+    reason: skill-sync が philtzjp/skills に写す conventions スキルの本体で、エージェントが読む SKILL.md の形でなければならない
+    expires: 2027-12-31
+    paths: [packages/conventions/skill/SKILL.md]
