@@ -449,6 +449,23 @@ describe("必須の検査が決まっていないリポジトリ", () => {
     });
   });
 
+  it("旧い名前の conventions のステータスが失敗で残っていても、マージを止めない", async () => {
+    const fake = createFakeGitHub(
+      without_required(
+        [{ name: "verify", status: "completed", conclusion: "success" }],
+        [],
+        [
+          { context: "conventions", state: "success" },
+          { context: "organizer-bot/conventions", state: "failure" },
+        ],
+      ),
+    );
+    expect(await mergePullRequest(fake.request, target)).toEqual({
+      status: "pending",
+      uuid: "merge-uuid",
+    });
+  });
+
   it("取り消された前の実行は数えず、いちばん新しいものだけを見る", async () => {
     const fake = createFakeGitHub(
       without_required(

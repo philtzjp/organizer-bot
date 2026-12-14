@@ -59,6 +59,8 @@ type Review = { user: { login: string } | null; state: string; commit_id: string
 
 const passing_conclusions = new Set(["success", "neutral", "skipped"]);
 
+const old_status_context = "organizer-bot/conventions";
+
 const readBranchRules = async (
   request: GitHubRequest,
   full_name: string,
@@ -361,7 +363,7 @@ const checkRequiredChecks = async (
       await request("GET", `/repos/${full_name}/commits/${sha}/status`),
       "commit status を読む",
     ) as { statuses: CommitStatus[] }
-  ).statuses;
+  ).statuses.filter((status) => status.context !== old_status_context);
   if (required.length === 0) {
     return checkAllChecks(request, full_name, branch, sha, check_runs, statuses, readChangedPaths);
   }

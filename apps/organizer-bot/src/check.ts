@@ -11,8 +11,6 @@ import { botCommitter, botSignature, expectOk, readAll, type GitHubRequest } fro
 
 export const status_context = "conventions";
 
-export const legacy_status_context = "organizer-bot/conventions";
-
 const postStatus = async (
   request: GitHubRequest,
   full_name: string,
@@ -20,12 +18,14 @@ const postStatus = async (
   state: "success" | "failure",
   description: string,
 ): Promise<void> => {
-  for (const context of [status_context, legacy_status_context]) {
-    expectOk(
-      await request("POST", `/repos/${full_name}/statuses/${sha}`, { state, context, description }),
-      "ステータスを付ける",
-    );
-  }
+  expectOk(
+    await request("POST", `/repos/${full_name}/statuses/${sha}`, {
+      state,
+      context: status_context,
+      description,
+    }),
+    "ステータスを付ける",
+  );
 };
 
 const reportMarker = (): string => `<!-- ${config.bot_login}:conventions -->`;
