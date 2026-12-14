@@ -213,20 +213,20 @@ importers:
         specifier: workspace:*
         version: link:../../packages/conventions
       yaml:
-        specifier: ^2.9.1
+        specifier: 2.9.1
         version: 2.9.1
     devDependencies:
       '@types/node':
         specifier: 26.6.6
         version: 26.6.6
       wrangler:
-        specifier: ^4.143.0
+        specifier: 4.149.0
         version: 4.149.0(@types/node@26.6.6)
 
   packages/conventions:
     dependencies:
       yaml:
-        specifier: ^2.9.1
+        specifier: 2.9.1
         version: 2.9.1
     devDependencies:
       esbuild:
