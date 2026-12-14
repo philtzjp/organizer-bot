@@ -626,7 +626,7 @@ export const mergePullRequest = async (
   }
 
   const paths = await readChangedPaths();
-  const subject = `${conventions.commit.merge_type}(${allowedScope(conventions, paths)}): ${description}`;
+  const subject = `${conventions.commit.squash_type}(${allowedScope(conventions, paths)}): ${description}`;
 
   const response = await request("PUT", `/repos/${full_name}/pulls/${target.number}/merge-async`, {
     merge_method: "squash",
