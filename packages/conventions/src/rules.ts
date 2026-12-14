@@ -30,11 +30,11 @@ export type BodyRules = {
 export type Conventions = {
   commit: {
     types: string[];
-    merge_type: string;
+    squash_type: string;
     scope: "forbidden" | "optional" | "required";
     scope_from_paths: boolean;
-    leaf_parents: string[];
-    repository_scope: string;
+    container_directories: string[];
+    root_scope: string;
     require_japanese: boolean;
     single_line: boolean;
     forbid_issue_numbers: boolean;
@@ -84,8 +84,29 @@ export type CommentAction = "delete" | "log";
 
 export type CommentViolation = { reason: string; action: CommentAction };
 
+const legacy_commit_keys = {
+  merge_type: "squash_type",
+  leaf_parents: "container_directories",
+  repository_scope: "root_scope",
+} as const;
+
+export const normalizeConventions = (value: unknown): Conventions => {
+  const commit = (value as { commit?: Record<string, unknown> } | null)?.commit;
+  if (typeof commit !== "object" || commit === null) {
+    return value as Conventions;
+  }
+  const normalized: Record<string, unknown> = { ...commit };
+  for (const [legacy, current] of Object.entries(legacy_commit_keys)) {
+    if (normalized[current] === undefined && normalized[legacy] !== undefined) {
+      normalized[current] = normalized[legacy];
+    }
+    delete normalized[legacy];
+  }
+  return { ...(value as object), commit: normalized } as Conventions;
+};
+
 export const loadConventions = (path: string): Conventions =>
-  parse(readFileSync(path, "utf8")) as Conventions;
+  normalizeConventions(parse(readFileSync(path, "utf8")));
 
 export const findDeletedComment = (conventions: Conventions, body: string): string | undefined =>
   (conventions.deleted_comments ?? []).find((entry) => new RegExp(entry.pattern, "u").test(body))
@@ -161,7 +182,7 @@ const scopeOfPath = (conventions: Conventions, path: string): string => {
   }
   const [top, leaf] = segments;
 
-  if (top !== undefined && conventions.commit.leaf_parents.includes(top)) {
+  if (top !== undefined && conventions.commit.container_directories.includes(top)) {
     return segments.length > 2 && leaf !== undefined ? leaf : "";
   }
   return top ?? "";
@@ -172,7 +193,7 @@ export const allowedScope = (conventions: Conventions, paths: string[]): string 
   const [only] = scopes;
   return scopes.size === 1 && only !== undefined && only !== ""
     ? only
-    : conventions.commit.repository_scope;
+    : conventions.commit.root_scope;
 };
 
 // fallow-ignore-next-line complexity -- 既存の処理構造を維持するため別対応で分割する
@@ -193,11 +214,11 @@ export const checkSubject = (
   }
   const [, type = "", scope_part, scope, description = ""] = match;
 
-  if (is_merge && type !== rules.merge_type) {
-    errors.push(`main に入るコミットの type は ${rules.merge_type} にする`);
+  if (is_merge && type !== rules.squash_type) {
+    errors.push(`main に入るコミットの type は ${rules.squash_type} にする`);
   }
-  if (!is_merge && type === rules.merge_type) {
-    errors.push(`${rules.merge_type} は main に入るコミットだけに使う`);
+  if (!is_merge && type === rules.squash_type) {
+    errors.push(`${rules.squash_type} は main に入るコミットだけに使う`);
   }
   if (!is_merge && !rules.types.includes(type)) {
     errors.push(`type は ${rules.types.join(" / ")} のどれかにする: ${type}`);
