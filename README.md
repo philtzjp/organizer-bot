@@ -42,7 +42,7 @@ GitHub の組織の運用を手伝う GitHub App の bot です。Philtz の組�
 
 1. PR が開かれたか、編集されたか、push されたイベントと、Issue が開かれたか編集されたイベントを受ける。閉じたものは検査しない
 2. そのリポジトリの `.github/conventions.yml` で、タイトルと本文を検査する。ファイルがなければ組織の `.github` の `conventions.yml` を使う。フッターはボットが取り除くので、取り除いたあとの本文で検査する
-3. PR なら、先頭のコミットに `organizer-bot/conventions` のステータスを付ける
+3. PR なら、先頭のコミットに `conventions` のステータスを付ける。移行のあいだは、旧い名前の `organizer-bot/conventions` にも同じ状態を付ける
 4. 違反があれば、内容を 1 つのコメントにまとめる。すでにあれば書き直し、直ったら消す
 
 違反のある PR は、`merge` ラベルを付けてもマージしません。Issue の作成は止められないので、コメントで知らせるだけです。
@@ -55,7 +55,7 @@ GitHub の組織の運用を手伝う GitHub App の bot です。Philtz の組�
 
 4. エージェントのコメントは、`comments` の規則で検査する。署名がないか形が違うものと、`comments.forbidden` の種類に当たるものを消す。エージェントは、`comments.agent_authors` に一致する書き手と、先頭行が `comments.signature.prefix` で始まるコメントを書いた人。人のコメントには当てない。`comments.exclude_repos` に挙げたリポジトリでは、この検査、`deleted_bot_comments` と `deleted_comments` による削除、本文のフッターの取り除きをどれも行わない。`comments.signature.action` を `log` にすると、消さずに Worker のログに残すだけになる
 
-規約は 1 分間 Worker の中に残し、読み直せないときは最後に読めた規約を使います。何も読めたことがないときは、`organizer-bot/conventions` に成功を付けて検査を省き、PR を止めません。
+規約は 1 分間 Worker の中に残し、読み直せないときは最後に読めた規約を使います。何も読めたことがないときは、`conventions` に成功を付けて検査を省き、PR を止めません。
 
 書き直すと編集のイベントがもう一度届きますが、そのときはフッターがないので何もしません。コメントの名前の横に出る「with Claude」は、どの App を通して投稿したかの記録で、本文ではないので消せません。
 

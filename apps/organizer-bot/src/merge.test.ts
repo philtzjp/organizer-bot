@@ -484,7 +484,7 @@ describe("必須の検査が決まっていないリポジトリ", () => {
 
   it("検査と workflow の実行がまだ 0 件でも、PR 向けの workflow があれば開始を待つ", async () => {
     const fake = createFakeGitHub({
-      ...without_required([], [], [{ context: "organizer-bot/conventions", state: "success" }]),
+      ...without_required([], [], [{ context: "conventions", state: "success" }]),
       [`GET ${repo}/contents/.github/workflows?ref=head-sha`]: {
         status: 200,
         body: [{ name: "ci.yml", path: ".github/workflows/ci.yml", type: "file" }],
@@ -503,7 +503,7 @@ describe("必須の検査が決まっていないリポジトリ", () => {
 
   it("検査と workflow の実行が 0 件で、workflow がなければそのままマージを頼む", async () => {
     const fake = createFakeGitHub({
-      ...without_required([], [], [{ context: "organizer-bot/conventions", state: "success" }]),
+      ...without_required([], [], [{ context: "conventions", state: "success" }]),
       [`GET ${repo}/contents/.github/workflows?ref=head-sha`]: { status: 404, body: {} },
     });
     expect(await mergePullRequest(fake.request, target)).toEqual({

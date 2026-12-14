@@ -9,7 +9,24 @@ import { config } from "./config.ts";
 import { readConventionsOrSkip } from "./conventions.ts";
 import { botCommitter, botSignature, expectOk, readAll, type GitHubRequest } from "./github.ts";
 
-export const status_context = "organizer-bot/conventions";
+export const status_context = "conventions";
+
+export const legacy_status_context = "organizer-bot/conventions";
+
+const postStatus = async (
+  request: GitHubRequest,
+  full_name: string,
+  sha: string,
+  state: "success" | "failure",
+  description: string,
+): Promise<void> => {
+  for (const context of [status_context, legacy_status_context]) {
+    expectOk(
+      await request("POST", `/repos/${full_name}/statuses/${sha}`, { state, context, description }),
+      "ステータスを付ける",
+    );
+  }
+};
 
 const reportMarker = (): string => `<!-- ${config.bot_login}:conventions -->`;
 
@@ -98,30 +115,26 @@ export const checkConventions = async (
   const conventions = await readConventionsOrSkip(request, full_name, "検査を省く");
   if (conventions === undefined) {
     if (target.head_sha !== undefined) {
-      expectOk(
-        await request("POST", `/repos/${full_name}/statuses/${target.head_sha}`, {
-          state: "success",
-          context: status_context,
-          description: "規約を読めなかったので検査を省いた",
-        }),
-        "ステータスを付ける",
+      await postStatus(
+        request,
+        full_name,
+        target.head_sha,
+        "success",
+        "規約を読めなかったので検査を省いた",
       );
     }
     return [];
   }
   const violations = findViolations(conventions, target.kind, target.title, target.body);
   if (target.head_sha !== undefined) {
-    expectOk(
-      await request("POST", `/repos/${full_name}/statuses/${target.head_sha}`, {
-        state: violations.length === 0 ? "success" : "failure",
-        context: status_context,
-
-        description:
-          violations.length === 0
-            ? "タイトルと本文が規約に合っている"
-            : `規約の違反が ${violations.length} 件ある。PR のコメントを見る`,
-      }),
-      "ステータスを付ける",
+    await postStatus(
+      request,
+      full_name,
+      target.head_sha,
+      violations.length === 0 ? "success" : "failure",
+      violations.length === 0
+        ? "タイトルと本文が規約に合っている"
+        : `規約の違反が ${violations.length} 件ある。PR のコメントを見る`,
     );
   }
   await updateReport(request, target, violations);

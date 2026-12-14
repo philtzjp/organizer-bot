@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { checkConventions, status_context, type CheckTarget } from "./check.ts";
+import {
+  checkConventions,
+  legacy_status_context,
+  status_context,
+  type CheckTarget,
+} from "./check.ts";
 import type { GitHubRequest, GitHubResponse } from "./github.ts";
 import { readCheckTarget, type WebhookEvent } from "./index.ts";
 
@@ -65,6 +70,18 @@ describe("checkConventions", () => {
     expect(
       fake.calls.some((call) => call.path.endsWith("/comments") && call.method === "POST"),
     ).toBe(false);
+  });
+
+  it("移行のあいだは、同じ状態を旧い名前のステータスにも付ける", async () => {
+    const fake = createFakeGitHub();
+    await checkConventions(fake.request, { ...pull_request, title: "規約に合わないタイトル" });
+    const statuses = fake.calls
+      .filter((call) => call.path === `${repo}/statuses/head-sha`)
+      .map((call) => call.body as { state: string; context: string });
+    expect(statuses).toEqual([
+      expect.objectContaining({ state: "failure", context: status_context }),
+      expect.objectContaining({ state: "failure", context: legacy_status_context }),
+    ]);
   });
 
   it("違反のある PR には失敗のステータスを付け、違反をコメントする", async () => {
