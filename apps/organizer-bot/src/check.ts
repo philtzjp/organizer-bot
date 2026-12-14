@@ -3,7 +3,7 @@ import {
   checkPullRequest,
   stripFooters,
   type Conventions,
-} from "@philtz/conventions/rules";
+} from "@organizer-bot/conventions/rules";
 
 import { config } from "./config.ts";
 import { readConventionsOrSkip } from "./conventions.ts";

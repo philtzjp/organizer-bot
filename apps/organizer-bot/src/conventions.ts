@@ -1,4 +1,4 @@
-import type { Conventions } from "@philtz/conventions/rules";
+import type { Conventions } from "@organizer-bot/conventions/rules";
 import { parse } from "yaml";
 
 import { config } from "./config.ts";

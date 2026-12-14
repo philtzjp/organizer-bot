@@ -3,7 +3,7 @@ import {
   findDeletedComment,
   isCommentExcluded,
   stripFooters,
-} from "@philtz/conventions/rules";
+} from "@organizer-bot/conventions/rules";
 
 import { readConventionsOrSkip } from "./conventions.ts";
 import { botCommitter, expectOk, type GitHubRequest } from "./github.ts";

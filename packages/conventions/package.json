@@ -1,5 +1,5 @@
 {
-  "name": "@philtz/conventions",
+  "name": "@organizer-bot/conventions",
   "private": true,
   "type": "module",
   "exports": {

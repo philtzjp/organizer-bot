@@ -92,9 +92,9 @@ openssl pkcs8 -topk8 -nocrypt -in app.private-key.pem -out app.pkcs8.pem
 Worker のアカウントにログインした状態で、次を実行して値を入れます。値はコマンドの引数に書かず、聞かれたときに入れます。
 
 ```sh
-pnpm --filter @philtz/organizer-bot exec wrangler secret put GH_APP_ID
-pnpm --filter @philtz/organizer-bot exec wrangler secret put GH_APP_PRIVATE_KEY
-pnpm --filter @philtz/organizer-bot exec wrangler secret put GH_WEBHOOK_SECRET
+pnpm --filter @organizer-bot/organizer-bot exec wrangler secret put GH_APP_ID
+pnpm --filter @organizer-bot/organizer-bot exec wrangler secret put GH_APP_PRIVATE_KEY
+pnpm --filter @organizer-bot/organizer-bot exec wrangler secret put GH_WEBHOOK_SECRET
 ```
 
 ### 4. デプロイの値
