@@ -1,8 +1,3 @@
-#!/bin/sh
-
-export LANG=ja_JP.UTF-8
-export LC_ALL=ja_JP.UTF-8
-
 EXPECTED='#/-------------------[DOTENV_PUBLIC_KEY]--------------------/'
 FAILED=0
 
