@@ -4,7 +4,8 @@ import { parse } from "yaml";
 import { findViolations } from "./check.ts";
 import { config } from "./config.ts";
 import { readConventions } from "./conventions.ts";
-import { botCommitter, botSignature, expectOk, readAll, type GitHubRequest } from "./github.ts";
+import { botCommitter, botSignature, expectOk, readAll } from "./github.ts";
+import type { GitHubRequest } from "./github.ts";
 
 export const merge_label = "merge";
 

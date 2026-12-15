@@ -1,13 +1,16 @@
-import { checkConventions, type CheckTarget } from "./check.ts";
-import { configure, config, splitRepository, type ConfigEnv } from "./config.ts";
-import { cleanFooters, type FooterTarget } from "./footers.ts";
+import { checkConventions } from "./check.ts";
+import type { CheckTarget } from "./check.ts";
+import { configure, config, splitRepository } from "./config.ts";
+import type { ConfigEnv } from "./config.ts";
+import { cleanFooters } from "./footers.ts";
+import type { FooterTarget } from "./footers.ts";
 import {
   createInstallationRequest,
   createOrganizationRequest,
   expectOk,
   readAll,
-  type GitHubRequest,
 } from "./github.ts";
+import type { GitHubRequest } from "./github.ts";
 import {
   deleteRefusals,
   merge_label,
@@ -16,9 +19,8 @@ import {
   removeMergeLabel,
   reportRefusal,
   waitForMerge,
-  type MergeRequest,
-  type PullRequestTarget,
 } from "./merge.ts";
+import type { MergeRequest, PullRequestTarget } from "./merge.ts";
 import { isConventionsSource, syncConventionsSkill } from "./skill-sync.ts";
 import { collectStats } from "./stats-collect.ts";
 import { publishFiles, stats_message } from "./stats-publish.ts";

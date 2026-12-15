@@ -1,13 +1,10 @@
-import {
-  checkIssue,
-  checkPullRequest,
-  stripFooters,
-  type Conventions,
-} from "@organizer-bot/conventions/rules";
+import { checkIssue, checkPullRequest, stripFooters } from "@organizer-bot/conventions/rules";
+import type { Conventions } from "@organizer-bot/conventions/rules";
 
 import { config } from "./config.ts";
 import { readConventionsOrSkip } from "./conventions.ts";
-import { botCommitter, botSignature, expectOk, readAll, type GitHubRequest } from "./github.ts";
+import { botCommitter, botSignature, expectOk, readAll } from "./github.ts";
+import type { GitHubRequest } from "./github.ts";
 
 export const status_context = "conventions";
 

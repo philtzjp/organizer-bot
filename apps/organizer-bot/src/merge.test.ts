@@ -3,12 +3,8 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import type { GitHubRequest, GitHubResponse } from "./github.ts";
-import {
-  findCheckSuiteTargets,
-  handleEvent,
-  isMergedWithLabel,
-  type WebhookEvent,
-} from "./index.ts";
+import { findCheckSuiteTargets, handleEvent, isMergedWithLabel } from "./index.ts";
+import type { WebhookEvent } from "./index.ts";
 import {
   deleteRefusals,
   mergePullRequest,
