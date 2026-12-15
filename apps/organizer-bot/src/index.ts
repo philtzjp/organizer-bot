@@ -11,6 +11,8 @@ import {
   readAll,
 } from "./github.ts";
 import type { GitHubRequest } from "./github.ts";
+import { listQueuedPullRequests } from "./merge-queue.ts";
+import type { RepositoryTarget } from "./merge-queue.ts";
 import {
   deleteRefusals,
   merge_label,
@@ -97,25 +99,30 @@ const finishMerge = async (request: GitHubRequest, target: PullRequestTarget): P
   }
 };
 
-const attemptMerge = async (request: GitHubRequest, target: MergeRequest): Promise<void> => {
+type AttemptOutcome = "merged" | "pending" | "waiting" | "refused";
+
+const attemptMerge = async (
+  request: GitHubRequest,
+  target: MergeRequest,
+): Promise<AttemptOutcome> => {
   try {
     const result = await mergePullRequest(request, target);
     if (result.status === "waiting") {
       console.log(
         `${target.owner}/${target.repository}#${target.number} は検査の完了を待つ: ${result.reasons.join(" / ")}`,
       );
-      return;
+      return "waiting";
     }
     if (result.status === "refused") {
       await reportRefusal(request, target, result.reasons);
-      return;
+      return "refused";
     }
     if (result.status === "merged") {
       console.log(
         `${target.owner}/${target.repository}#${target.number} を ${result.sha} でマージした`,
       );
       await finishMerge(request, target);
-      return;
+      return "merged";
     }
 
     const outcome = await waitForMerge(request, target, result.uuid);
@@ -124,30 +131,72 @@ const attemptMerge = async (request: GitHubRequest, target: MergeRequest): Promi
         `${target.owner}/${target.repository}#${target.number} を ${outcome.sha} でマージした`,
       );
       await finishMerge(request, target);
-    } else if (outcome.status === "failed") {
-      await reportRefusal(request, target, [`GitHub がマージに失敗した: ${outcome.message}`]);
-    } else {
-      console.log(
-        `${target.owner}/${target.repository}#${target.number} のマージは GitHub の中でまだ終わっていない。マージされたイベントで片付ける`,
-      );
+      return "merged";
     }
+    if (outcome.status === "failed") {
+      await reportRefusal(request, target, [`GitHub がマージに失敗した: ${outcome.message}`]);
+      return "refused";
+    }
+    console.log(
+      `${target.owner}/${target.repository}#${target.number} のマージは GitHub の中でまだ終わっていない。マージされたイベントで片付ける`,
+    );
+    return "pending";
   } catch (error) {
     console.error(
       `${target.owner}/${target.repository}#${target.number} のマージに失敗した`,
       error,
     );
     await reportRefusal(request, target, ["bot の処理が途中で失敗した。Worker のログを確かめる"]);
+    return "refused";
+  }
+};
+
+export type TriggerActor = {
+  number: number;
+  login: string;
+};
+
+export const advanceMergeQueue = async (
+  request: GitHubRequest,
+  repository: RepositoryTarget,
+  trigger_actor?: TriggerActor,
+): Promise<void> => {
+  const visited = new Set<number>();
+  for (;;) {
+    const queue = await listQueuedPullRequests(request, repository);
+    const head = queue[0];
+    if (head === undefined || visited.has(head.number)) {
+      return;
+    }
+    visited.add(head.number);
+    const target: PullRequestTarget = {
+      owner: repository.owner,
+      repository: repository.repository,
+      number: head.number,
+    };
+    const labeled_by =
+      trigger_actor?.number === head.number
+        ? trigger_actor.login
+        : await readMergeLabelActor(request, target);
+    const outcome = await attemptMerge(request, { ...target, labeled_by });
+    if (outcome === "waiting" || outcome === "pending") {
+      return;
+    }
   }
 };
 
 const handleLabeled = async (request: GitHubRequest, event: WebhookEvent): Promise<void> => {
-  const target: MergeRequest = {
-    owner: event.repository.owner.login,
-    repository: event.repository.name,
-    number: event.pull_request!.number,
-    labeled_by: event.sender.login,
-  };
-  await attemptMerge(request, target);
+  await advanceMergeQueue(
+    request,
+    {
+      owner: event.repository.owner.login,
+      repository: event.repository.name,
+    },
+    {
+      number: event.pull_request!.number,
+      login: event.sender.login,
+    },
+  );
 };
 
 type PullRequestSummary = {
@@ -230,18 +279,13 @@ export const findCheckSuiteTargets = async (
 
 const handleCheckSuite = async (request: GitHubRequest, event: WebhookEvent): Promise<void> => {
   const targets = await findCheckSuiteTargets(request, event);
-  for (const target of targets) {
-    try {
-      const labeled_by = await readMergeLabelActor(request, target);
-      await attemptMerge(request, { ...target, labeled_by });
-    } catch (error) {
-      console.error(
-        `${target.owner}/${target.repository}#${target.number} のマージに失敗した`,
-        error,
-      );
-      await reportRefusal(request, target, ["bot の処理が途中で失敗した。Worker のログを確かめる"]);
-    }
+  if (targets.length === 0) {
+    return;
   }
+  await advanceMergeQueue(request, {
+    owner: event.repository.owner.login,
+    repository: event.repository.name,
+  });
 };
 
 export const isMergedWithLabel = (name: string, event: WebhookEvent): boolean =>
@@ -321,27 +365,68 @@ export const readCheckTarget = (name: string, event: WebhookEvent): CheckTarget 
   return undefined;
 };
 
+const handleMergedPullRequest = async (
+  request: GitHubRequest,
+  repository: RepositoryTarget,
+  event: WebhookEvent,
+): Promise<void> => {
+  if (isMergedWithLabel("pull_request", event)) {
+    await finishMerge(request, {
+      ...repository,
+      number: event.pull_request!.number,
+    });
+  }
+  await advanceMergeQueue(request, repository);
+};
+
+const isMergeLabelEvent = (event: WebhookEvent): boolean => event.label?.name === merge_label;
+
+const handlePullRequestMergeEvent = async (
+  request: GitHubRequest,
+  event: WebhookEvent,
+): Promise<boolean> => {
+  const repository = {
+    owner: event.repository.owner.login,
+    repository: event.repository.name,
+  };
+  if (event.action === "labeled" && isMergeLabelEvent(event)) {
+    await handleLabeled(request, event);
+    return true;
+  }
+  if (event.action === "unlabeled" && isMergeLabelEvent(event)) {
+    await advanceMergeQueue(request, repository);
+    return true;
+  }
+  if (event.action === "closed" && event.pull_request?.merged === true) {
+    await handleMergedPullRequest(request, repository, event);
+    return true;
+  }
+  return false;
+};
+
+const handleMergeEvent = async (
+  request: GitHubRequest,
+  name: string,
+  event: WebhookEvent,
+): Promise<boolean> => {
+  if (name === "check_suite") {
+    if (event.action === "completed") {
+      await handleCheckSuite(request, event);
+    }
+    return true;
+  }
+  if (name === "pull_request") {
+    return handlePullRequestMergeEvent(request, event);
+  }
+  return false;
+};
+
 export const handleEvent = async (
   request: GitHubRequest,
   name: string,
   event: WebhookEvent,
 ): Promise<void> => {
-  if (name === "check_suite") {
-    if (event.action === "completed") {
-      await handleCheckSuite(request, event);
-    }
-    return;
-  }
-  if (name === "pull_request" && event.action === "labeled" && event.label?.name === merge_label) {
-    await handleLabeled(request, event);
-    return;
-  }
-  if (isMergedWithLabel(name, event)) {
-    await finishMerge(request, {
-      owner: event.repository.owner.login,
-      repository: event.repository.name,
-      number: event.pull_request!.number,
-    });
+  if (await handleMergeEvent(request, name, event)) {
     return;
   }
   const footer_target = readFooterTarget(name, event);

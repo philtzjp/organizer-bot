@@ -6,8 +6,9 @@ import { config } from "./config.ts";
 import { readConventions } from "./conventions.ts";
 import { botCommitter, botSignature, expectOk, readAll } from "./github.ts";
 import type { GitHubRequest } from "./github.ts";
+import { queue_label, updatePullRequestBranch } from "./merge-queue.ts";
 
-export const merge_label = "merge";
+export const merge_label = queue_label;
 
 export type PullRequestTarget = {
   owner: string;
@@ -588,11 +589,26 @@ export const mergePullRequest = async (
     await request("GET", `/repos/${full_name}/compare/${base_sha}...${head_sha}`),
     "main と PR を比べる",
   ) as { behind_by: number; ahead_by: number };
-  if (comparison.behind_by > 0) {
-    refused.push(`ブランチが ${pull_request.base.ref} に追いついていない`);
-  }
   if (comparison.ahead_by === 0) {
     refused.push("PR に変更がない");
+  }
+  if (refused.length > 0) {
+    return { status: "refused", reasons: refused };
+  }
+  if (comparison.behind_by > 0) {
+    const updated = await updatePullRequestBranch(request, target, head_sha);
+    if (updated.status === "updated") {
+      return {
+        status: "waiting",
+        reasons: [`${pull_request.base.ref} の最新を取り込んで検査の完了を待っている`],
+      };
+    }
+    return {
+      status: "refused",
+      reasons: [
+        `ブランチを ${pull_request.base.ref} に追いつかせる更新に失敗した: ${updated.message}`,
+      ],
+    };
   }
   const rules = await readBranchRules(request, full_name, pull_request.base.ref);
   const checks = await checkRequiredChecks(
