@@ -1,5 +1,6 @@
 import { config } from "./config.ts";
-import { expectOk, type GitHubRequest } from "./github.ts";
+import { expectOk } from "./github.ts";
+import type { GitHubRequest } from "./github.ts";
 import type { Stats } from "./stats-render.ts";
 
 const week_milliseconds = 7 * 24 * 60 * 60 * 1000;

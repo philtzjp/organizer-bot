@@ -1,4 +1,5 @@
-import { botCommitter, expectOk, type GitHubRequest } from "./github.ts";
+import { botCommitter, expectOk } from "./github.ts";
+import type { GitHubRequest } from "./github.ts";
 
 export type PublishTarget = {
   owner: string;

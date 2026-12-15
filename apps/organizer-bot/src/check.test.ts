@@ -2,9 +2,11 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { checkConventions, status_context, type CheckTarget } from "./check.ts";
+import { checkConventions, status_context } from "./check.ts";
+import type { CheckTarget } from "./check.ts";
 import type { GitHubRequest, GitHubResponse } from "./github.ts";
-import { readCheckTarget, type WebhookEvent } from "./index.ts";
+import { readCheckTarget } from "./index.ts";
+import type { WebhookEvent } from "./index.ts";
 
 const conventions_yml = readFileSync(
   new URL("../../../packages/conventions/fixtures/conventions.yml", import.meta.url),

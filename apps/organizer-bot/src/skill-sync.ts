@@ -1,6 +1,8 @@
 import { config, splitRepository } from "./config.ts";
-import { expectOk, type GitHubRequest } from "./github.ts";
-import { publishFiles, type PublishResult } from "./stats-publish.ts";
+import { expectOk } from "./github.ts";
+import type { GitHubRequest } from "./github.ts";
+import { publishFiles } from "./stats-publish.ts";
+import type { PublishResult } from "./stats-publish.ts";
 
 export const conventionsSkillFiles = (): Record<string, { repository: string; path: string }> => ({
   "SKILL.md": {

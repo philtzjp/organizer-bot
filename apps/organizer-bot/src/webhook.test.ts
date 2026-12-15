@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { config } from "./config.ts";
 import { createAppJwt } from "./github.ts";
-import worker, { handled_events, type Env } from "./index.ts";
+import worker, { handled_events } from "./index.ts";
+import type { Env } from "./index.ts";
 import { verifySignature } from "./webhook.ts";
 
 describe("verifySignature", () => {

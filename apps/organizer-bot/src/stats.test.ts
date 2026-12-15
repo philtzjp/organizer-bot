@@ -3,7 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 import type { GitHubRequest, GitHubResponse } from "./github.ts";
 import { collectStats, firstWeek } from "./stats-collect.ts";
 import { blobSha, publishFiles, stats_message } from "./stats-publish.ts";
-import { renderStats, type Stats } from "./stats-render.ts";
+import { renderStats } from "./stats-render.ts";
+import type { Stats } from "./stats-render.ts";
 
 type Call = { method: string; path: string; body: unknown };
 
