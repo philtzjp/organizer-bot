@@ -48,6 +48,10 @@ const createFakeGitHub = (
 ): { request: GitHubRequest; calls: Call[] } => {
   const calls: Call[] = [];
   const responses: Record<string, GitHubResponse> = {
+    [`GET ${repo}/pulls?state=open&sort=created&direction=asc&per_page=100&page=1`]: {
+      status: 200,
+      body: [{ ...default_pull_request, number: 7, labels: [{ name: "merge" }] }],
+    },
     [`GET ${repo}/pulls/7`]: { status: 200, body: default_pull_request },
     [`GET ${repo}/git/ref/heads/main`]: { status: 200, body: { object: { sha: "base-sha" } } },
     [`GET ${repo}/git/ref/heads/docs%2F7-naming`]: {
@@ -269,17 +273,48 @@ describe("mergePullRequest", () => {
     ).toBe(false);
   });
 
-  it("main に追いついていない PR はマージしない", async () => {
+  it("main に追いついていない PR は自動で更新して待機を返す", async () => {
     fake = createFakeGitHub({
       [`GET ${repo}/compare/base-sha...head-sha`]: {
         status: 200,
         body: { behind_by: 1, ahead_by: 2 },
       },
+      [`PUT ${repo}/pulls/7/update-branch`]: {
+        status: 202,
+        body: { message: "Updating pull request branch." },
+      },
+    });
+    const result = await mergePullRequest(fake.request, target);
+    expect(result).toEqual({
+      status: "waiting",
+      reasons: ["main の最新を取り込んで検査の完了を待っている"],
+    });
+    expect(
+      fake.calls.find((call) => call.method === "PUT" && call.path.endsWith("/update-branch"))
+        ?.body,
+    ).toEqual({ expected_head_sha: "head-sha" });
+    expect(
+      fake.calls.some((call) => call.method === "PUT" && call.path.endsWith("/merge-async")),
+    ).toBe(false);
+  });
+
+  it("main に追いつかせる更新が失敗した PR は拒否を返す", async () => {
+    fake = createFakeGitHub({
+      [`GET ${repo}/compare/base-sha...head-sha`]: {
+        status: 200,
+        body: { behind_by: 1, ahead_by: 2 },
+      },
+      [`PUT ${repo}/pulls/7/update-branch`]: {
+        status: 422,
+        body: { message: "merge conflict between base and head" },
+      },
     });
     const result = await mergePullRequest(fake.request, target);
     expect(result).toEqual({
       status: "refused",
-      reasons: ["ブランチが main に追いついていない"],
+      reasons: [
+        "ブランチを main に追いつかせる更新に失敗した: merge conflict between base and head",
+      ],
     });
   });
 
@@ -342,10 +377,23 @@ describe("mergePullRequest", () => {
 
   it("検査が実行中でもほかの拒否理由があれば拒否を返す", async () => {
     fake = createFakeGitHub({
-      [`GET ${repo}/compare/base-sha...head-sha`]: {
+      [`GET ${repo}/rules/branches/main`]: {
         status: 200,
-        body: { behind_by: 1, ahead_by: 2 },
+        body: [
+          {
+            type: "required_status_checks",
+            parameters: { required_status_checks: [{ context: "verify", integration_id: 15368 }] },
+          },
+          {
+            type: "pull_request",
+            parameters: {
+              required_approving_review_count: 1,
+              dismiss_stale_reviews_on_push: false,
+            },
+          },
+        ],
       },
+      [`GET ${repo}/pulls/7/reviews?per_page=100&page=1`]: { status: 200, body: [] },
       [`GET ${repo}/commits/head-sha/check-runs?per_page=100&page=1`]: {
         status: 200,
         body: {
@@ -358,7 +406,7 @@ describe("mergePullRequest", () => {
     const result = await mergePullRequest(fake.request, target);
     expect(result).toEqual({
       status: "refused",
-      reasons: ["ブランチが main に追いついていない", "必須の検査 verify がまだ終わっていない"],
+      reasons: ["承認が 1 件要るが、0 件しかない", "必須の検査 verify がまだ終わっていない"],
     });
   });
 
