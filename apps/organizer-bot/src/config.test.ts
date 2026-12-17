@@ -17,6 +17,17 @@ describe("configure", () => {
     Object.assign(config, original);
   });
 
+  it("ORGANIZATION だけ渡せば残りを自動で補う", () => {
+    configure({ ORGANIZATION: "osaxyz" });
+    expect(config.organization).toBe("osaxyz");
+    expect(config.bot_login).toBe("");
+    expect(config.bot_user_id).toBe("");
+    expect(config.conventions_repository).toBe("osaxyz/.github");
+    expect(config.checker_repository).toBeUndefined();
+    expect(config.skills_repository).toBeUndefined();
+    expect(config.profile_repository).toBeUndefined();
+  });
+
   it("スキルとプロフィールのリポジトリは、空なら値がないものとして扱う", () => {
     configure({ ...required, SKILLS_REPOSITORY: "", PROFILE_REPOSITORY: "" });
     expect(config.skills_repository).toBeUndefined();
@@ -30,6 +41,6 @@ describe("configure", () => {
   });
 
   it("必須の値がなければ止める", () => {
-    expect(() => configure({ ...required, ORGANIZATION: "" })).toThrow(/ORGANIZATION/);
+    expect(() => configure({ ORGANIZATION: "" })).toThrow(/ORGANIZATION/);
   });
 });

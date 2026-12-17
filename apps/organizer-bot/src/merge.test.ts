@@ -225,6 +225,81 @@ describe("mergePullRequest", () => {
     expect(result.status).toBe("pending");
   });
 
+  it("規約のファイルがリポジトリにも組織にもなければ書式検査を省き PR のタイトルでマージする", async () => {
+    const no_conventions_repo = "/repos/example-org/no-conventions";
+    const no_conventions_target = {
+      owner: "example-org",
+      repository: "no-conventions",
+      number: 9,
+      labeled_by: "bob",
+    };
+    const pr = {
+      ...default_pull_request,
+      number: 9,
+      title: "Add feature without conventions",
+      body: "plain body",
+      head: {
+        ref: "feat/no-conventions",
+        sha: "head-sha",
+        repo: { full_name: "example-org/no-conventions" },
+      },
+      base: {
+        ref: "main",
+        repo: { full_name: "example-org/no-conventions", default_branch: "main" },
+      },
+    };
+    fake = createFakeGitHub({
+      [`GET ${no_conventions_repo}/pulls/9`]: { status: 200, body: pr },
+      [`GET ${no_conventions_repo}/contents/.github/conventions.yml`]: { status: 404, body: {} },
+      ["GET /repos/example-org/.github/contents/conventions.yml"]: { status: 404, body: {} },
+      [`GET ${no_conventions_repo}/git/ref/heads/main`]: {
+        status: 200,
+        body: { object: { sha: "base-sha" } },
+      },
+      [`GET ${no_conventions_repo}/git/ref/heads/feat%2Fno-conventions`]: {
+        status: 200,
+        body: { object: { sha: "head-sha" } },
+      },
+      [`GET ${no_conventions_repo}/compare/base-sha...head-sha`]: {
+        status: 200,
+        body: { behind_by: 0, ahead_by: 1 },
+      },
+      [`GET ${no_conventions_repo}/rules/branches/main`]: { status: 200, body: [] },
+      [`GET ${no_conventions_repo}/branches/main/protection/required_status_checks`]: {
+        status: 404,
+        body: {},
+      },
+      [`GET ${no_conventions_repo}/branches/main/protection/required_pull_request_reviews`]: {
+        status: 404,
+        body: {},
+      },
+      [`GET ${no_conventions_repo}/commits/head-sha/check-runs?per_page=100&page=1`]: {
+        status: 200,
+        body: { check_runs: [{ name: "ci", status: "completed", conclusion: "success" }] },
+      },
+      [`GET ${no_conventions_repo}/actions/runs?head_sha=head-sha&per_page=100`]: {
+        status: 200,
+        body: { workflow_runs: [] },
+      },
+      [`GET ${no_conventions_repo}/commits/head-sha/status`]: {
+        status: 200,
+        body: { statuses: [] },
+      },
+      [`PUT ${no_conventions_repo}/pulls/9/merge-async`]: {
+        status: 202,
+        body: { status: "pending", details: { uuid: "job-no-conventions" } },
+      },
+    });
+    const result = await mergePullRequest(fake.request, no_conventions_target);
+    expect(result).toEqual({ status: "pending", uuid: "job-no-conventions" });
+    const requested = fake.calls.find(
+      (call) => call.method === "PUT" && call.path === `${no_conventions_repo}/pulls/9/merge-async`,
+    );
+    expect((requested?.body as { commit_title?: string } | undefined)?.commit_title).toBe(
+      "Add feature without conventions",
+    );
+  });
+
   it("本文が規約に合っていない PR はマージしない", async () => {
     fake = createFakeGitHub(withPullRequest({ body: "説明だけの本文" }));
     const result = await mergePullRequest(fake.request, target);

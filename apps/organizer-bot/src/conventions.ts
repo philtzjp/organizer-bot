@@ -28,6 +28,8 @@ const isConventions = (value: unknown): value is Conventions => {
   );
 };
 
+class ConventionsNotFound extends Error {}
+
 const fetchConventions = async (
   request: GitHubRequest,
   full_name: string,
@@ -48,6 +50,9 @@ const fetchConventions = async (
           undefined,
           raw,
         );
+  if (source.status === 404 && (own.status === 404 || own.status === 200)) {
+    throw new ConventionsNotFound(`規約のファイルが見つからない: ${source.status}`);
+  }
   if (source.status !== 200 || typeof source.body !== "string") {
     throw new Error(`規約のファイルを読めなかった: ${source.status}`);
   }
@@ -73,6 +78,9 @@ export const readConventions = async (
     last_known = conventions;
     return conventions;
   } catch (error) {
+    if (error instanceof ConventionsNotFound) {
+      throw new ConventionsUnavailable(error.message);
+    }
     if (cached !== undefined) {
       console.error(`${full_name} の規約を読み直せず、最後に読めた規約を使う`, error);
       return cached.conventions;
