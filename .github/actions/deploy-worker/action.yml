@@ -109,6 +109,14 @@ runs:
         fi
         if [ -n "$WORKER_DOMAIN" ]; then
             extra+=(--domain "$WORKER_DOMAIN")
+        else
+            node --input-type=module -e '
+              import { readFileSync, writeFileSync } from "node:fs";
+              const text = readFileSync("wrangler.jsonc", "utf8");
+              const updated = text.replace(/"workers_dev"\s*:\s*false/, "\"workers_dev\": true");
+              if (updated === text) throw new Error("wrangler.jsonc に workers_dev: false が見つかりません");
+              writeFileSync("wrangler.jsonc", updated);
+            '
         fi
         pnpm exec wrangler deploy \
             "${extra[@]}" \
