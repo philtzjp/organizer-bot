@@ -14,6 +14,9 @@ inputs:
   cloudflare-account-id:
     description: Worker を置く Cloudflare のアカウントの ID
     required: true
+  worker-name:
+    description: デプロイする Worker の名前。空なら wrangler.jsonc の名前を使う
+    default: ""
   worker-domain:
     description: webhook を受けるドメイン。空なら workers.dev の URL で受ける
     default: ""
@@ -21,17 +24,17 @@ inputs:
     description: 組織の login
     required: true
   bot-login:
-    description: App の slug
-    required: true
+    description: App の slug。空なら実行時に GitHub API から自動で取る
+    default: ""
   bot-user-id:
-    description: bot のユーザーの ID
-    required: true
+    description: bot のユーザーの ID。空なら実行時に GitHub API から自動で取る
+    default: ""
   conventions-repository:
-    description: 規約の正本のリポジトリ
-    required: true
+    description: 規約の正本のリポジトリ。空なら <organization>/.github を使う
+    default: ""
   checker-repository:
-    description: 検査器のリポジトリ
-    required: true
+    description: 検査器のリポジトリ。skills-repository を使うときに指定する
+    default: ""
   skills-repository:
     description: conventions スキルを置くリポジトリ。空なら写さない
     default: ""
@@ -51,13 +54,9 @@ runs:
         CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
         ORGANIZATION: ${{ inputs.organization }}
-        BOT_LOGIN: ${{ inputs.bot-login }}
-        BOT_USER_ID: ${{ inputs.bot-user-id }}
-        CONVENTIONS_REPOSITORY: ${{ inputs.conventions-repository }}
-        CHECKER_REPOSITORY: ${{ inputs.checker-repository }}
       run: |
         missing=""
-        for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID ORGANIZATION BOT_LOGIN BOT_USER_ID CONVENTIONS_REPOSITORY CHECKER_REPOSITORY; do
+        for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID ORGANIZATION; do
             eval "value=\${$name}"
             [ -z "$value" ] && missing="$missing $name"
         done
@@ -92,6 +91,7 @@ runs:
       env:
         CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.cloudflare-account-id }}
+        WORKER_NAME: ${{ inputs.worker-name }}
         WORKER_DOMAIN: ${{ inputs.worker-domain }}
         ORGANIZATION: ${{ inputs.organization }}
         BOT_LOGIN: ${{ inputs.bot-login }}
@@ -103,12 +103,15 @@ runs:
         STATS_EXCLUDED_REPOSITORIES: ${{ inputs.stats-excluded-repositories }}
       # WORKER_DOMAIN がなければ、workers.dev の URL で受ける
       run: |
-        domain=()
+        extra=()
+        if [ -n "$WORKER_NAME" ]; then
+            extra+=(--name "$WORKER_NAME")
+        fi
         if [ -n "$WORKER_DOMAIN" ]; then
-            domain=(--domain "$WORKER_DOMAIN")
+            extra+=(--domain "$WORKER_DOMAIN")
         fi
         pnpm exec wrangler deploy \
-            "${domain[@]}" \
+            "${extra[@]}" \
             --var "ORGANIZATION:$ORGANIZATION" \
             --var "BOT_LOGIN:$BOT_LOGIN" \
             --var "BOT_USER_ID:$BOT_USER_ID" \
