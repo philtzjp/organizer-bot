@@ -24,8 +24,8 @@ GitHub の組織の運用を手伝う GitHub App の bot です。Philtz の組�
 
 1. webhook の署名を確かめ、PR に `merge` ラベルが付いたイベントと `check_suite` の `completed` イベントを受ける
 2. PR が開いていて Draft でないこと、タイトルと本文が規約に合っていること、同じリポジトリのブランチであること、PR の head がブランチの先頭と同じこと、デフォルトブランチに追いついていること、必須の検査が通っていること、ruleset が求める数の承認があることを確かめる。必須の検査が決まっていないリポジトリでは、PR の head に付いた検査、workflow の実行、commit status の全部が終わって通っていることを確かめる。検査と workflow の実行がまだ 0 件のときは、PR の head にある `.github/workflows` を確認し、その PR で動く予定の workflow があれば開始を待つ。bot は ruleset の例外としてマージするので、承認の条件も bot が確かめる。ラベルを付けた人が組織の owner なら、承認の条件は確かめない。`check_suite` の `completed` から再判定するときは、`merge` ラベルが付いたままの開いている PR を対象にし、その PR に `merge` ラベルを最後に付けた人で owner かどうかを判定する
-3. 変更したファイルと、そのリポジトリの `.github/conventions.yml` から scope を決める。ファイルがなければ組織の `.github` の `conventions.yml` を使う
-4. GitHub の Async Merge API で、squash のマージを頼む。件名は `merge(scope): 説明`、本文は空にする。PR の head の sha を渡すので、頼んだあとに push されたら GitHub が取り消す。author は PR を出した人、committer は GitHub になり、GitHub の鍵で署名される。PR のブランチは書き換えないので、途中のコミットは PR に残る
+3. 変更したファイルと、そのリポジトリの `.github/conventions.yml` から scope を決める。ファイルがなければ組織の `.github` の `conventions.yml` を使う。どちらもなければ書式検査を省き、PR のタイトルをそのままコミット件名にする
+4. GitHub の Async Merge API で、squash のマージを頼む。規約があるときは件名を `merge(scope): 説明`、本文は空にする。規約がないときは PR のタイトルを件名にする。PR の head の sha を渡すので、頼んだあとに push されたら GitHub が取り消す。author は PR を出した人、committer は GitHub になり、GitHub の鍵で署名される。PR のブランチは書き換えないので、途中のコミットは PR に残る
 5. GitHub がマージを終えるのを少し待つ。終われば `merge` ラベルと、前に断ったコメントを消す。待ちきれなければ、PR がマージされたイベントを受けて同じように片付ける
 
 2 で検査が実行中または開始待ちであることだけが理由のときは、コメントせず `merge` ラベルを残したまま待ちます。検査が終わって `check_suite` の `completed` を受けたときに、マージ判定をもう一度行います。
@@ -110,7 +110,7 @@ philtzjp の分は、`deploy` workflow を Actions の画面から `workflow_dis
 
 本番へのデプロイは CI の `workflow_dispatch` だけで行います。手元から `wrangler deploy` や `pnpm deploy` を実行しないでください。pnpm 11.0 以降と 12.6 以降は、`package.json` に `deploy` という名前のスクリプトがあると組み込みの `pnpm deploy` の代わりに実行するので、そのような名前のスクリプトを置きません。エージェントの振る舞いは `deploy-safety` スキルに従い、ロールバック不可能な作業のみ確認を行います。ビルドステップがデプロイを含む場合などに注意し、意図せぬ変更によるダウンタイムを発生させないように心がけつつ、自律的な作業を求められている・包括的な許可を与えられていると判断できる場合は作業を継続します。
 
-組織を足すときは、その組織にリポジトリと Environment を作り、そのリポジトリの workflow から次のように呼びます。`ref` を省くと main をデプロイします。
+組織を足すときは、その組織にリポジトリと Environment を作り、そのリポジトリの workflow から次のように呼びます。`ref` を省くと main をデプロイします。必須の変数は `ORGANIZATION` と Cloudflare の認証情報だけで、bot の名前やユーザー ID は実行時に GitHub API から自動で取得します。
 
 ```yaml
 jobs:
@@ -122,12 +122,9 @@ jobs:
         with:
           cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           cloudflare-account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          worker-domain: ${{ vars.WORKER_DOMAIN }}
           organization: ${{ vars.ORGANIZATION }}
-          bot-login: ${{ vars.BOT_LOGIN }}
-          bot-user-id: ${{ vars.BOT_USER_ID }}
-          conventions-repository: ${{ vars.CONVENTIONS_REPOSITORY }}
-          checker-repository: ${{ vars.CHECKER_REPOSITORY }}
+          worker-name: ${{ vars.WORKER_NAME }}
+          worker-domain: ${{ vars.WORKER_DOMAIN }}
 ```
 
 Environment には次を入れます。
@@ -136,12 +133,13 @@ Environment には次を入れます。
 | -------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | secret   | `CLOUDFLARE_API_TOKEN`        | Workers の Editor の権限を持つ Cloudflare の token                                                         |
 | variable | `CLOUDFLARE_ACCOUNT_ID`       | Worker を置く Cloudflare のアカウントの ID                                                                 |
-| variable | `WORKER_DOMAIN`               | webhook を受けるドメイン。任意で、なければ `organizer-bot.<アカウントのサブドメイン>.workers.dev` で受ける |
 | variable | `ORGANIZATION`                | 組織の login                                                                                               |
-| variable | `BOT_LOGIN`                   | App の slug                                                                                                |
-| variable | `BOT_USER_ID`                 | bot のユーザーの ID                                                                                        |
-| variable | `CONVENTIONS_REPOSITORY`      | 規約の正本のリポジトリ。`<owner>/.github`                                                                  |
-| variable | `CHECKER_REPOSITORY`          | このリポジトリ。`<owner>/organizer-bot`                                                                    |
+| variable | `WORKER_NAME`                 | デプロイする Worker の名前。任意で、なければ `wrangler.jsonc` の `organizer-bot` を使う                    |
+| variable | `WORKER_DOMAIN`               | webhook を受けるドメイン。任意で、なければ `organizer-bot.<アカウントのサブドメイン>.workers.dev` で受ける |
+| variable | `BOT_LOGIN`                   | App の slug。任意で、なければ実行時に GitHub API から自動で取る                                            |
+| variable | `BOT_USER_ID`                 | bot のユーザーの ID。任意で、なければ実行時に GitHub API から自動で取る                                    |
+| variable | `CONVENTIONS_REPOSITORY`      | 規約の正本のリポジトリ。任意で、なければ `<ORGANIZATION>/.github` を使う。規約ファイルがなければ検査を省く |
+| variable | `CHECKER_REPOSITORY`          | 検査器のリポジトリ。`SKILLS_REPOSITORY` を使うときに指定する                                               |
 | variable | `SKILLS_REPOSITORY`           | conventions スキルを置くリポジトリ。任意で、なければ conventions スキルを写さない                          |
 | variable | `PROFILE_REPOSITORY`          | 統計の画像を置くリポジトリ。任意で、なければ統計のグラフを作らない                                         |
 | variable | `STATS_EXCLUDED_REPOSITORIES` | 統計から外すリポジトリの名前。カンマで区切る                                                               |
