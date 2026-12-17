@@ -4,12 +4,14 @@ import type { GitHubRequest } from "./github.ts";
 import { publishFiles } from "./stats-publish.ts";
 import type { PublishResult } from "./stats-publish.ts";
 
-export const conventionsSkillFiles = (): Record<string, { repository: string; path: string }> => ({
+export const conventionsSkillFiles = (
+  checker_repository: string,
+): Record<string, { repository: string; path: string }> => ({
   "SKILL.md": {
-    repository: config.checker_repository,
+    repository: checker_repository,
     path: "packages/conventions/skill/SKILL.md",
   },
-  "cli.mjs": { repository: config.checker_repository, path: "packages/conventions/skill/cli.mjs" },
+  "cli.mjs": { repository: checker_repository, path: "packages/conventions/skill/cli.mjs" },
   "conventions.yml": { repository: config.conventions_repository, path: "conventions.yml" },
 });
 
@@ -20,9 +22,12 @@ export const syncConventionsSkill = async (request: GitHubRequest): Promise<Publ
   if (config.skills_repository === undefined) {
     throw new Error("SKILLS_REPOSITORY がないので、conventions スキルを写せない");
   }
+  if (config.checker_repository === undefined) {
+    throw new Error("CHECKER_REPOSITORY がないので、conventions スキルを写せない");
+  }
   const skills_repository = config.skills_repository;
   const files: Record<string, string> = {};
-  for (const [name, source] of Object.entries(conventionsSkillFiles())) {
+  for (const [name, source] of Object.entries(conventionsSkillFiles(config.checker_repository))) {
     const response = await request(
       "GET",
       `/repos/${source.repository}/contents/${source.path}?ref=main`,
@@ -47,5 +52,7 @@ export const syncConventionsSkill = async (request: GitHubRequest): Promise<Publ
   );
 };
 
-export const isConventionsSource = (owner: string, repository: string): boolean =>
-  [config.checker_repository, config.conventions_repository].includes(`${owner}/${repository}`);
+export const isConventionsSource = (owner: string, repository: string): boolean => {
+  const full_name = `${owner}/${repository}`;
+  return full_name === config.conventions_repository || full_name === config.checker_repository;
+};

@@ -9,6 +9,7 @@ import {
   createOrganizationRequest,
   expectOk,
   readAll,
+  resolveBotIdentity,
 } from "./github.ts";
 import type { GitHubRequest } from "./github.ts";
 import { listQueuedPullRequests } from "./merge-queue.ts";
@@ -458,6 +459,7 @@ const handle = async (env: Env, name: string, event: WebhookEvent): Promise<void
     env.GH_APP_PRIVATE_KEY,
     event.installation.id,
   );
+  await resolveBotIdentity(env.GH_APP_ID, env.GH_APP_PRIVATE_KEY, request);
   await handleEvent(request, name, event);
 };
 
@@ -487,7 +489,8 @@ const updateProfileStats = async (env: Env): Promise<void> => {
     env.GH_APP_PRIVATE_KEY,
     config.organization,
   );
-  const files = renderStats(await collectStats(request, config.organization));
+  await resolveBotIdentity(env.GH_APP_ID, env.GH_APP_PRIVATE_KEY, request);
+  const files = renderStats(await collectStats(request, config.organization), config.organization);
   const result = await publishFiles(
     request,
     {
@@ -539,7 +542,10 @@ export default {
     if (tasks.includes("skill")) {
       context.waitUntil(
         createOrganizationRequest(env.GH_APP_ID, env.GH_APP_PRIVATE_KEY, config.organization)
-          .then(syncSkill)
+          .then(async (request) => {
+            await resolveBotIdentity(env.GH_APP_ID, env.GH_APP_PRIVATE_KEY, request);
+            await syncSkill(request);
+          })
           .catch((error: unknown) => {
             console.error("conventions スキルの更新に失敗した", error);
           }),

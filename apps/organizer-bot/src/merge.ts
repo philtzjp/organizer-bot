@@ -3,7 +3,7 @@ import { parse } from "yaml";
 
 import { findViolations } from "./check.ts";
 import { config } from "./config.ts";
-import { readConventions } from "./conventions.ts";
+import { readConventionsOrSkip } from "./conventions.ts";
 import { botCommitter, botSignature, expectOk, readAll } from "./github.ts";
 import type { GitHubRequest } from "./github.ts";
 import { queue_label, updatePullRequestBranch } from "./merge-queue.ts";
@@ -534,14 +534,17 @@ export const mergePullRequest = async (
   if (pull_request.base.ref !== pull_request.base.repo.default_branch) {
     refused.push(`マージ先が ${pull_request.base.repo.default_branch} ではない`);
   }
-  const description = readDescription(pull_request.title);
-  if (description === undefined) {
-    refused.push("PR のタイトルが type(scope): 説明 の形になっていない");
+  const conventions = await readConventionsOrSkip(request, full_name, "規約の検査を省く");
+  let description: string | undefined;
+  if (conventions !== undefined) {
+    description = readDescription(pull_request.title);
+    if (description === undefined) {
+      refused.push("PR のタイトルが type(scope): 説明 の形になっていない");
+    }
+    refused.push(
+      ...findViolations(conventions, "pull_request", pull_request.title, pull_request.body ?? ""),
+    );
   }
-  const conventions = await readConventions(request, full_name);
-  refused.push(
-    ...findViolations(conventions, "pull_request", pull_request.title, pull_request.body ?? ""),
-  );
   if (refused.length > 0) {
     return { status: "refused", reasons: refused };
   }
@@ -644,8 +647,13 @@ export const mergePullRequest = async (
     return { status: "waiting", reasons: waiting };
   }
 
-  const paths = await readChangedPaths();
-  const subject = `${conventions.commit.squash_type}(${allowedScope(conventions, paths)}): ${description}`;
+  let subject: string;
+  if (conventions !== undefined) {
+    const paths = await readChangedPaths();
+    subject = `${conventions.commit.squash_type}(${allowedScope(conventions, paths)}): ${description}`;
+  } else {
+    subject = pull_request.title;
+  }
 
   const response = await request("PUT", `/repos/${full_name}/pulls/${target.number}/merge-async`, {
     merge_method: "squash",

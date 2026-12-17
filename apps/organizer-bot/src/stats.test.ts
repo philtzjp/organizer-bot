@@ -252,6 +252,13 @@ describe("renderStats", () => {
   it("同じ統計からは同じ SVG を作る", () => {
     expect(renderStats(sample)).toEqual(renderStats(sample));
   });
+
+  it("SVG の title に指定した組織名を入れる", () => {
+    const files = renderStats(sample, "osaxyz");
+    for (const svg of Object.values(files)) {
+      expect(svg).toContain("<title>osaxyz on GitHub:");
+    }
+  });
 });
 
 describe("publishFiles", () => {

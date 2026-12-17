@@ -74,8 +74,57 @@ const headers = (
   accept,
   "x-github-api-version": api_version,
 
-  "user-agent": config.bot_login,
+  "user-agent": config.bot_login === "" ? "organizer-bot" : config.bot_login,
 });
+
+const identity_cache = new Map<string, { bot_login: string; bot_user_id: string }>();
+
+const fetchBotLogin = async (app_id: string, private_key_pem: string): Promise<string> => {
+  const jwt = await createAppJwt(app_id, private_key_pem);
+  const app_response = await fetch(`${api_url}/app`, {
+    headers: headers(jwt),
+  });
+  if (!app_response.ok) {
+    throw new Error(
+      `App の情報を読めませんでした: ${app_response.status} ${await app_response.text()}`,
+    );
+  }
+  const app = (await app_response.json()) as { slug?: string };
+  if (app.slug === undefined || app.slug === "") {
+    throw new Error("App の slug を取得できませんでした");
+  }
+  return app.slug;
+};
+
+const fetchBotUserId = async (request: GitHubRequest, bot_login: string): Promise<string> => {
+  const user_response = await request("GET", `/users/${encodeURIComponent(`${bot_login}[bot]`)}`);
+  const user = expectOk(user_response, "bot のユーザー情報を読む") as { id?: number };
+  if (user.id === undefined) {
+    throw new Error("bot のユーザー ID を取得できませんでした");
+  }
+  return String(user.id);
+};
+
+export const resolveBotIdentity = async (
+  app_id: string,
+  private_key_pem: string,
+  request: GitHubRequest,
+): Promise<void> => {
+  if (config.bot_login !== "" && config.bot_user_id !== "") {
+    return;
+  }
+  const cached = identity_cache.get(app_id);
+  if (cached !== undefined) {
+    config.bot_login = config.bot_login || cached.bot_login;
+    config.bot_user_id = config.bot_user_id || cached.bot_user_id;
+    return;
+  }
+  const bot_login = config.bot_login || (await fetchBotLogin(app_id, private_key_pem));
+  config.bot_login = bot_login;
+  const bot_user_id = config.bot_user_id || (await fetchBotUserId(request, bot_login));
+  config.bot_user_id = bot_user_id;
+  identity_cache.set(app_id, { bot_login, bot_user_id });
+};
 
 export const createInstallationRequest = async (
   app_id: string,

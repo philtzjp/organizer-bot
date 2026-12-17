@@ -1,3 +1,5 @@
+import { config } from "./config.ts";
+
 export type Stats = {
   generated_at: string;
   repositories: { public: number; private: number; archived: number };
@@ -132,7 +134,10 @@ const frame = (
 ): string =>
   `<rect x="${(x + 0.5).toFixed(1)}" y="${(y + 0.5).toFixed(1)}" width="${(width - 1).toFixed(1)}" height="${(height - 1).toFixed(1)}" rx="${layout.radius}" fill="none" stroke="${theme.border}"/>`;
 
-export const renderStats = (stats: Stats): Record<string, string> => {
+export const renderStats = (
+  stats: Stats,
+  organization = config.organization,
+): Record<string, string> => {
   const active = stats.repositories.public + stats.repositories.private;
   const total_commits = stats.weekly_commits.reduce((sum, week) => sum + week.count, 0);
 
@@ -333,7 +338,7 @@ export const renderStats = (stats: Stats): Record<string, string> => {
     const summary = summary_parts.join("; ");
     return [
       `<svg xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${height}" viewBox="0 0 ${layout.width} ${height}" font-family='${font}'>`,
-      `<title>Philtz on GitHub: ${escape(summary)}</title>`,
+      `<title>${escape(organization)} on GitHub: ${escape(summary)}</title>`,
       ...renderRepositories(0, unit, layout, theme),
       ...renderCommits(unit + layout.gap, unit * 2, layout, theme),
       ...languages.parts,

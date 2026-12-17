@@ -66,4 +66,13 @@ describe("readConventions", () => {
       ConventionsUnavailable,
     );
   });
+
+  it("ほかのリポジトリに規約があっても 404 のリポジトリには流用しない", async () => {
+    const good = fakeRequest([{ status: 200, body: yml }]);
+    await readConventions(good.request, "o/a", 0);
+    const missing = fakeRequest([{ status: 404, body: {} }]);
+    await expect(readConventions(missing.request, "o/b", 0)).rejects.toBeInstanceOf(
+      ConventionsUnavailable,
+    );
+  });
 });
