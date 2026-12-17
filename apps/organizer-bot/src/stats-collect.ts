@@ -13,6 +13,25 @@ type Repository = {
   isFork: boolean;
   languages: { edges: { size: number; node: { name: string; color: string | null } }[] };
   defaultBranchRef: { target: { history: { totalCount: number } } | null } | null;
+  pullRequests?: { totalCount: number };
+};
+
+const vendor_prefix = /^(?:Anthropic|Google|OpenAI|Cognition|SpaceXAI|SpaceX|Zhipu AI|OpenCode)\s+/;
+
+export const parseModelSignature = (body: string | null): string | null => {
+  if (body === null) {
+    return null;
+  }
+  const first_line = body.split(/\r?\n|\\n/)[0]?.trim() ?? "";
+  if (!first_line.startsWith("✳︎ ")) {
+    return null;
+  }
+  const raw = first_line.slice("✳︎ ".length).trim();
+  if (raw.length === 0 || /-bot$/.test(raw)) {
+    return null;
+  }
+  const stripped = raw.replace(vendor_prefix, "").trim();
+  return stripped.length > 0 ? stripped : raw;
 };
 
 const graphql = async <T>(
@@ -38,6 +57,9 @@ export const firstWeek = (now: Date): Date => {
   );
   return new Date(this_week - 51 * week_milliseconds);
 };
+
+export const modelsSince = (now: Date): Date =>
+  new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 6, now.getUTCDate()));
 
 // fallow-ignore-next-line complexity -- 既存の処理構造を維持するため別対応で分割する
 export const collectStats = async (
@@ -91,6 +113,9 @@ export const collectStats = async (
                       }
                     }
                   }
+                }
+                pullRequests(states: MERGED) {
+                  totalCount
                 }
               }
             }
@@ -171,6 +196,74 @@ export const collectStats = async (
     }
   }
 
+  const models = new Map<string, number>();
+  const models_since = modelsSince(now).toISOString();
+  for (const repository of repositories.filter(
+    (candidate) =>
+      !candidate.isFork &&
+      !candidate.isArchived &&
+      (candidate.pullRequests?.totalCount ?? 0) > 0 &&
+      (candidate.defaultBranchRef?.target?.history.totalCount ?? 0) > 0,
+  )) {
+    let pr_cursor: string | null = null;
+    for (let page = 0; page < 100; page += 1) {
+      const data: {
+        node: {
+          pullRequests: {
+            pageInfo: { hasNextPage: boolean; endCursor: string | null };
+            nodes: { mergedAt: string | null; updatedAt: string; body: string | null }[];
+          };
+        };
+      } = await graphql(
+        request,
+        `
+          query ($id: ID!, $cursor: String) {
+            node(id: $id) {
+              ... on Repository {
+                pullRequests(
+                  states: MERGED
+                  first: 100
+                  after: $cursor
+                  orderBy: { field: UPDATED_AT, direction: DESC }
+                ) {
+                  pageInfo {
+                    hasNextPage
+                    endCursor
+                  }
+                  nodes {
+                    mergedAt
+                    updatedAt
+                    body
+                  }
+                }
+              }
+            }
+          }
+        `,
+        { id: repository.id, cursor: pr_cursor },
+      );
+      const pull_requests = data.node.pullRequests;
+      let reached_cutoff = false;
+      for (const pull_request of pull_requests.nodes) {
+        if (pull_request.updatedAt < models_since) {
+          reached_cutoff = true;
+          break;
+        }
+        if (pull_request.mergedAt === null || pull_request.mergedAt < models_since) {
+          continue;
+        }
+        const model = parseModelSignature(pull_request.body);
+        if (model !== null) {
+          models.set(model, (models.get(model) ?? 0) + 1);
+        }
+      }
+      if (reached_cutoff || !pull_requests.pageInfo.hasNextPage) {
+        break;
+      }
+      pr_cursor = pull_requests.pageInfo.endCursor;
+    }
+  }
+
   const languages = new Map<string, { color: string | null; bytes: number }>();
   for (const repository of repositories.filter(
     (candidate) => !candidate.isFork && !candidate.isArchived,
@@ -199,5 +292,8 @@ export const collectStats = async (
     languages: [...languages.entries()]
       .map(([name, value]) => ({ name, color: value.color, bytes: value.bytes }))
       .sort((left, right) => right.bytes - left.bytes),
+    models: [...models.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((left, right) => right.count - left.count),
   };
 };

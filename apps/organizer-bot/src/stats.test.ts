@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { GitHubRequest, GitHubResponse } from "./github.ts";
-import { collectStats, firstWeek } from "./stats-collect.ts";
+import { collectStats, firstWeek, modelsSince, parseModelSignature } from "./stats-collect.ts";
 import { blobSha, publishFiles, stats_message } from "./stats-publish.ts";
 import { renderStats } from "./stats-render.ts";
 import type { Stats } from "./stats-render.ts";
@@ -17,6 +17,7 @@ const repository = (
     archived?: boolean;
     fork?: boolean;
     commits?: number;
+    pull_requests?: number;
     languages?: [string, number][];
   } = {},
 ) => ({
@@ -32,16 +33,22 @@ const repository = (
     })),
   },
   defaultBranchRef: { target: { history: { totalCount: options.commits ?? 0 } } },
+  pullRequests: { totalCount: options.pull_requests ?? 0 },
 });
 
 const createFakeGraphQL = (
   repositories: ReturnType<typeof repository>[],
   dates: Record<string, string[]>,
+  pull_requests: Record<
+    string,
+    { mergedAt: string | null; updatedAt: string; body: string | null }[]
+  > = {},
 ): { request: GitHubRequest; calls: Call[] } => {
   const calls: Call[] = [];
   const request: GitHubRequest = async (method, path, body) => {
     calls.push({ method, path, body });
-    const variables = (body as { variables: Record<string, unknown> }).variables;
+    const payload = body as { query: string; variables: Record<string, unknown> };
+    const variables = payload.variables;
     if (variables["organization"] !== undefined) {
       return {
         status: 200,
@@ -56,6 +63,19 @@ const createFakeGraphQL = (
           },
         },
       } satisfies GitHubResponse;
+    }
+    if (payload.query.includes("pullRequests(")) {
+      const nodes = pull_requests[variables["id"] as string] ?? [];
+      return {
+        status: 200,
+        body: {
+          data: {
+            node: {
+              pullRequests: { pageInfo: { hasNextPage: false, endCursor: null }, nodes },
+            },
+          },
+        },
+      };
     }
     const nodes = (dates[variables["id"] as string] ?? []).map((committedDate) => ({
       committedDate,
@@ -81,25 +101,85 @@ describe("collectStats", () => {
     expect(firstWeek(now).toISOString()).toBe("2025-10-12T00:00:00.000Z");
   });
 
+  it("モデル集計の開始日を 6 か月前にする", () => {
+    expect(modelsSince(now).toISOString()).toBe("2026-04-07T00:00:00.000Z");
+  });
+
+  it("PR の先頭行の署名からモデル名を取り出し、bot や署名なしを除く", () => {
+    expect(parseModelSignature("✳︎ Anthropic Claude Opus 5.5\n\n## 背景")).toBe("Claude Opus 5.5");
+    expect(parseModelSignature("✳︎ Google Gemini 4 Neon")).toBe("Gemini 4 Neon");
+    expect(parseModelSignature("✳︎ philtz-automation-bot\n\n## 背景")).toBeNull();
+    expect(parseModelSignature("## 背景")).toBeNull();
+    expect(parseModelSignature(null)).toBeNull();
+  });
+
   it("外すリポジトリと fork と archive 済みを、それぞれの決まりで数える", async () => {
     const fake = createFakeGraphQL(
       [
-        repository("app", { private: false, commits: 2, languages: [["TypeScript", 300]] }),
+        repository("app", {
+          private: false,
+          commits: 2,
+          pull_requests: 3,
+          languages: [["TypeScript", 300]],
+        }),
         repository("skrivt", {
           commits: 1,
+          pull_requests: 1,
           languages: [
             ["Swift", 100],
             ["TypeScript", 100],
           ],
         }),
-        repository("excluded-repository", { commits: 5, languages: [["HTML", 9999]] }),
-        repository("forked", { fork: true, commits: 9, languages: [["C", 500]] }),
-        repository("old", { archived: true, commits: 1, languages: [["Perl", 50]] }),
+        repository("excluded-repository", {
+          commits: 5,
+          pull_requests: 1,
+          languages: [["HTML", 9999]],
+        }),
+        repository("forked", { fork: true, commits: 9, pull_requests: 1, languages: [["C", 500]] }),
+        repository("old", {
+          archived: true,
+          commits: 1,
+          pull_requests: 1,
+          languages: [["Perl", 50]],
+        }),
       ],
       {
         "id-app": ["2026-10-06T00:00:00Z", "2025-10-12T01:00:00Z"],
         "id-skrivt": ["2026-10-04T00:00:00Z"],
         "id-old": ["2026-01-01T00:00:00Z"],
+      },
+      {
+        "id-app": [
+          {
+            mergedAt: "2026-10-06T00:00:00Z",
+            updatedAt: "2026-10-06T00:00:00Z",
+            body: "✳︎ Anthropic Claude Opus 5.5\n\n## 背景",
+          },
+          {
+            mergedAt: "2026-09-01T00:00:00Z",
+            updatedAt: "2026-09-01T00:00:00Z",
+            body: "✳︎ philtz-automation-bot\n\n## 背景",
+          },
+          {
+            mergedAt: "2026-01-01T00:00:00Z",
+            updatedAt: "2026-01-01T00:00:00Z",
+            body: "✳︎ Google Gemini 4 Neon\n\n## 背景",
+          },
+        ],
+        "id-skrivt": [
+          {
+            mergedAt: "2026-10-04T00:00:00Z",
+            updatedAt: "2026-10-04T00:00:00Z",
+            body: "✳︎ Google Gemini 4 Neon\n\n## 背景",
+          },
+        ],
+        "id-old": [
+          {
+            mergedAt: "2026-09-01T00:00:00Z",
+            updatedAt: "2026-09-01T00:00:00Z",
+            body: "✳︎ OpenAI GPT-5\n\n## 背景",
+          },
+        ],
       },
     );
     const stats = await collectStats(fake.request, "example-org", now);
@@ -125,6 +205,10 @@ describe("collectStats", () => {
       ["TypeScript", 400],
       ["Swift", 100],
     ]);
+    expect(stats.models).toEqual([
+      { name: "Claude Opus 5.5", count: 1 },
+      { name: "Gemini 4 Neon", count: 1 },
+    ]);
   });
 });
 
@@ -141,6 +225,10 @@ const sample: Stats = {
     { name: "Rust", color: "#dea584", bytes: 70 },
     { name: "C++", color: "#f34b7d", bytes: 30 },
   ],
+  models: [
+    { name: "Claude Opus 5.5", count: 60 },
+    { name: "Gemini 4 Neon", count: 40 },
+  ],
 };
 
 describe("renderStats", () => {
@@ -156,6 +244,8 @@ describe("renderStats", () => {
       expect(svg.startsWith("<svg ")).toBe(true);
       expect(svg).toContain(">41<");
       expect(svg).toContain("C++");
+      expect(svg).toContain("Models in the last 6 months");
+      expect(svg).toContain("Claude Opus 5.5");
     }
   });
 
